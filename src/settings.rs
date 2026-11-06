@@ -1,0 +1,518 @@
+//! Everything the user can change from the shell, saved as JSON so it survives restarts.
+
+use std::collections::BTreeMap;
+use std::fs;
+use std::path::PathBuf;
+use std::sync::Mutex;
+use std::thread;
+use std::time::{Duration, Instant};
+
+use amane::Service;
+use serde::{Deserialize, Serialize};
+
+/// Where the Material You seed color comes from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(tag = "kind", content = "seed")]
+pub enum ThemeSource {
+    #[default]
+    Wallpaper,
+    Seed(u32),
+}
+
+/// The Material 3 dynamic scheme variants offered in the switcher.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+pub enum SchemeVariant {
+    #[default]
+    TonalSpot,
+    Vibrant,
+    Expressive,
+    Fidelity,
+    Content,
+    Neutral,
+    Monochrome,
+    Rainbow,
+    FruitSalad,
+}
+
+impl SchemeVariant {
+    pub const ALL: [SchemeVariant; 9] = [
+        SchemeVariant::TonalSpot,
+        SchemeVariant::Vibrant,
+        SchemeVariant::Expressive,
+        SchemeVariant::Fidelity,
+        SchemeVariant::Content,
+        SchemeVariant::Neutral,
+        SchemeVariant::Monochrome,
+        SchemeVariant::Rainbow,
+        SchemeVariant::FruitSalad,
+    ];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            SchemeVariant::TonalSpot => "Tonal spot",
+            SchemeVariant::Vibrant => "Vibrant",
+            SchemeVariant::Expressive => "Expressive",
+            SchemeVariant::Fidelity => "Fidelity",
+            SchemeVariant::Content => "Content",
+            SchemeVariant::Neutral => "Neutral",
+            SchemeVariant::Monochrome => "Monochrome",
+            SchemeVariant::Rainbow => "Rainbow",
+            SchemeVariant::FruitSalad => "Fruit salad",
+        }
+    }
+
+    pub fn parse(text: &str) -> Option<Self> {
+        let wanted = text.to_lowercase().replace(['-', '_', ' '], "");
+        Self::ALL
+            .into_iter()
+            .find(|variant| variant.label().to_lowercase().replace(' ', "") == wanted)
+    }
+}
+
+/// Metro-style tile sizes, in grid cells.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+pub enum TileSize {
+    Small,
+    #[default]
+    Medium,
+    Wide,
+    Large,
+}
+
+impl TileSize {
+    pub const ALL: [TileSize; 4] = [TileSize::Small, TileSize::Medium, TileSize::Wide, TileSize::Large];
+
+    /// Width and height in grid cells.
+    pub fn cells(self) -> (u32, u32) {
+        match self {
+            TileSize::Small => (1, 1),
+            TileSize::Medium => (2, 2),
+            TileSize::Wide => (4, 2),
+            TileSize::Large => (4, 4),
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            TileSize::Small => "Small",
+            TileSize::Medium => "Medium",
+            TileSize::Wide => "Wide",
+            TileSize::Large => "Large",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum TileKind {
+    Cpu,
+    Memory,
+    Disk,
+    DiskIo,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TileConfig {
+    pub kind: TileKind,
+    pub size: TileSize,
+    /// Top-left grid cell.
+    pub column: u32,
+    pub row: u32,
+}
+
+/// How the wallpaper fills a monitor.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+pub enum WallpaperFit {
+    /// Fills the monitor, cutting off what doesn't fit.
+    #[default]
+    Cover,
+    /// Shows the whole image, with bars where it doesn't fill.
+    Contain,
+    /// Fills the monitor, squashed to fit.
+    Stretch,
+}
+
+impl WallpaperFit {
+    pub const ALL: [WallpaperFit; 3] = [WallpaperFit::Cover, WallpaperFit::Contain, WallpaperFit::Stretch];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            WallpaperFit::Cover => "Fill",
+            WallpaperFit::Contain => "Fit",
+            WallpaperFit::Stretch => "Stretch",
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct BarSettings {
+    /// A rounded bar with a gap around it, instead of a strip along the top edge.
+    pub floating: bool,
+    /// Space between and inside the bar's items, 4 to 20.
+    pub spacing: f32,
+}
+
+impl Default for BarSettings {
+    fn default() -> Self {
+        Self { floating: false, spacing: 10.0 }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct WallpaperSettings {
+    /// The image every monitor shows, unless it has its own.
+    pub path: Option<String>,
+    /// Images for single monitors, by monitor name.
+    pub per_monitor: BTreeMap<String, String>,
+    pub fit: WallpaperFit,
+    /// Where the settings window looks for images.
+    pub folder: String,
+}
+
+impl Default for WallpaperSettings {
+    fn default() -> Self {
+        Self {
+            path: None,
+            per_monitor: BTreeMap::new(),
+            fit: WallpaperFit::Cover,
+            folder: home().join("Pictures").to_string_lossy().into_owned(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct LockSettings {
+    pub show_media: bool,
+    pub clock_24h: bool,
+    /// The lock screen's own image; `None` uses the desktop wallpaper.
+    pub wallpaper: Option<String>,
+}
+
+impl Default for LockSettings {
+    fn default() -> Self {
+        Self { show_media: true, clock_24h: true, wallpaper: None }
+    }
+}
+
+/// Who the shell greets: a picture and a name, both optional.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[serde(default)]
+pub struct ProfileSettings {
+    /// A PNG or JPEG; without one the system's (~/.face) or an initial is shown.
+    pub picture: Option<String>,
+    /// Shown instead of the full name from the system.
+    pub name: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Settings {
+    pub theme_source: ThemeSource,
+    pub variant: SchemeVariant,
+    pub dark: bool,
+    /// How opaque every surface is, 0.4 to 1.
+    pub opacity: f32,
+    pub do_not_disturb: bool,
+    pub profile: ProfileSettings,
+    pub bar: BarSettings,
+    pub wallpaper: WallpaperSettings,
+    pub lock: LockSettings,
+    pub desktop_tiles: bool,
+    /// Desktop file ids of pinned launcher apps, in order.
+    pub pins: Vec<String>,
+    /// Tile layouts per monitor name.
+    pub tiles: BTreeMap<String, Vec<TileConfig>>,
+    /// Most recently used emoji first.
+    pub recent_emoji: Vec<String>,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Self {
+            theme_source: ThemeSource::Wallpaper,
+            variant: SchemeVariant::TonalSpot,
+            dark: true,
+            opacity: 0.94,
+            do_not_disturb: false,
+            profile: ProfileSettings::default(),
+            bar: BarSettings::default(),
+            wallpaper: WallpaperSettings::default(),
+            lock: LockSettings::default(),
+            desktop_tiles: true,
+            pins: Vec::new(),
+            tiles: BTreeMap::new(),
+            recent_emoji: Vec::new(),
+        }
+    }
+}
+
+pub fn config_dir() -> PathBuf {
+    let base = std::env::var_os("XDG_CONFIG_HOME")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| home().join(".config"));
+    base.join("hyprland-shell")
+}
+
+pub fn cache_dir() -> PathBuf {
+    let base = std::env::var_os("XDG_CACHE_HOME")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| home().join(".cache"));
+    base.join("hyprland-shell")
+}
+
+pub fn home() -> PathBuf {
+    std::env::var_os("HOME").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("/"))
+}
+
+fn settings_path() -> PathBuf {
+    config_dir().join("settings.json")
+}
+
+/// Part of the settings as a Service of its own, so a window that shows only that
+/// part isn't redrawn by every other setting. Reading `Settings` itself redraws a
+/// window on any change, which is costly for full-screen windows like the wallpaper.
+pub struct Part<T>(pub T);
+
+pub trait SettingsPart: Clone + PartialEq + Send + Sync + Sized + 'static {
+    fn take(settings: &Settings) -> Self;
+}
+
+impl<T: SettingsPart> Service for Part<T> {
+    fn new() -> Self {
+        Part(T::take(&Settings::read()))
+    }
+
+    fn interval() -> Duration {
+        Duration::from_secs(3600)
+    }
+}
+
+fn sync<T: SettingsPart>(settings: &Settings) {
+    let next = T::take(settings);
+    if Part::<T>::read().0 != next {
+        Part::<T>::write().0 = next;
+    }
+}
+
+fn sync_parts(settings: &Settings) {
+    sync::<WallpaperSettings>(settings);
+    sync::<BarPart>(settings);
+    sync::<DesktopPart>(settings);
+}
+
+impl SettingsPart for WallpaperSettings {
+    fn take(settings: &Settings) -> Self {
+        settings.wallpaper.clone()
+    }
+}
+
+/// What the bar shows from the settings.
+#[derive(Debug, Clone, PartialEq)]
+pub struct BarPart {
+    pub bar: BarSettings,
+    pub do_not_disturb: bool,
+    pub profile: ProfileSettings,
+}
+
+impl SettingsPart for BarPart {
+    fn take(settings: &Settings) -> Self {
+        Self { bar: settings.bar.clone(), do_not_disturb: settings.do_not_disturb, profile: settings.profile.clone() }
+    }
+}
+
+/// What the desktop tiles show from the settings.
+#[derive(Debug, Clone, PartialEq)]
+pub struct DesktopPart {
+    pub shown: bool,
+    pub tiles: BTreeMap<String, Vec<TileConfig>>,
+}
+
+impl SettingsPart for DesktopPart {
+    fn take(settings: &Settings) -> Self {
+        Self { shown: settings.desktop_tiles, tiles: settings.tiles.clone() }
+    }
+}
+
+/// When the last unsaved change happened; the file is written once changes stop.
+static UNSAVED: Mutex<Option<Instant>> = Mutex::new(None);
+const SAVE_AFTER: Duration = Duration::from_millis(400);
+
+impl Service for Settings {
+    fn new() -> Self {
+        let mut settings: Settings = fs::read_to_string(settings_path())
+            .ok()
+            .and_then(|text| serde_json::from_str(&text).ok())
+            .unwrap_or_default();
+        settings.clamp();
+        settings
+    }
+
+    // saves a burst of changes (like a slider drag) once, after it ends
+    fn listen() {
+        loop {
+            thread::sleep(Duration::from_millis(150));
+            let due = UNSAVED
+                .lock()
+                .map(|mut unsaved| match *unsaved {
+                    Some(changed) if changed.elapsed() >= SAVE_AFTER => {
+                        *unsaved = None;
+                        true
+                    }
+                    _ => false,
+                })
+                .unwrap_or(false);
+            if due {
+                let snapshot = Settings::read().clone();
+                save(&snapshot);
+            }
+        }
+    }
+}
+
+impl Settings {
+    /// Changes the settings from an input or IPC handler. It applies at once,
+    /// reaches the disk shortly after, and re-themes when the colors changed.
+    pub fn change(edit: impl FnOnce(&mut Settings)) {
+        // edited on a copy first: a change that changes nothing wakes no window
+        let mut next = Settings::read().clone();
+        edit(&mut next);
+        next.clamp();
+
+        if *Settings::read() == next {
+            return;
+        }
+        let before = std::mem::replace(&mut *Settings::write(), next.clone());
+
+        if let Ok(mut unsaved) = UNSAVED.lock() {
+            *unsaved = Some(Instant::now());
+        }
+
+        sync_parts(&next);
+
+        if before.wallpaper.path != next.wallpaper.path {
+            crate::wallpaper::follow(next.wallpaper.path.clone());
+        }
+
+        crate::theme::Theme::refresh();
+    }
+
+    fn clamp(&mut self) {
+        self.opacity = self.opacity.clamp(0.4, 1.0);
+        self.bar.spacing = self.bar.spacing.clamp(4.0, 20.0);
+    }
+
+    /// `config <key> <value>`, for keybinds and scripts.
+    pub fn set(key: &str, value: &str) -> Result<(), String> {
+        let flag = || match value {
+            "true" | "on" | "yes" | "1" => Ok(true),
+            "false" | "off" | "no" | "0" => Ok(false),
+            _ => Err(format!("{key} takes true or false")),
+        };
+        let number = || value.parse::<f32>().map_err(|_| format!("{key} takes a number"));
+        match key {
+            "bar.floating" => {
+                let floating = flag()?;
+                Settings::change(|settings| settings.bar.floating = floating);
+            }
+            "bar.spacing" => {
+                let spacing = number()?;
+                Settings::change(|settings| settings.bar.spacing = spacing);
+            }
+            "opacity" => {
+                let opacity = number()?;
+                // 70 and 0.7 both mean seventy percent
+                let opacity = if opacity > 1.0 { opacity / 100.0 } else { opacity };
+                Settings::change(|settings| settings.opacity = opacity);
+            }
+            "dark" => {
+                let dark = flag()?;
+                Settings::change(|settings| settings.dark = dark);
+            }
+            "desktop_tiles" => {
+                let shown = flag()?;
+                Settings::change(|settings| settings.desktop_tiles = shown);
+            }
+            "lock.show_media" => {
+                let shown = flag()?;
+                Settings::change(|settings| settings.lock.show_media = shown);
+            }
+            "lock.clock_24h" => {
+                let hours = flag()?;
+                Settings::change(|settings| settings.lock.clock_24h = hours);
+            }
+            "wallpaper.fit" => {
+                let fit = WallpaperFit::ALL
+                    .into_iter()
+                    .find(|fit| fit.label().eq_ignore_ascii_case(value) || format!("{fit:?}").eq_ignore_ascii_case(value))
+                    .ok_or_else(|| String::from("wallpaper.fit takes fill, fit or stretch"))?;
+                Settings::change(|settings| settings.wallpaper.fit = fit);
+            }
+            _ => {
+                return Err(String::from(
+                    "keys: bar.floating, bar.spacing, opacity, dark, desktop_tiles, lock.show_media, lock.clock_24h, wallpaper.fit",
+                ));
+            }
+        }
+        Ok(())
+    }
+}
+
+fn save(settings: &Settings) {
+    let path = settings_path();
+
+    if let Some(parent) = path.parent() {
+        let _ = fs::create_dir_all(parent);
+    }
+
+    let Ok(text) = serde_json::to_string_pretty(settings) else {
+        return;
+    };
+
+    // written next to the old file and renamed over it, so a crash never leaves half a file
+    let partial = path.with_extension("json.part");
+    if fs::write(&partial, text).is_ok() {
+        let _ = fs::rename(partial, path);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn round_trips_and_fills_missing_fields() {
+        let settings: Settings = serde_json::from_str(r#"{"dark": false}"#).unwrap();
+        assert!(!settings.dark);
+        assert_eq!(settings.variant, SchemeVariant::TonalSpot);
+
+        let mut changed = settings.clone();
+        changed.theme_source = ThemeSource::Seed(0x6750a4);
+        let text = serde_json::to_string(&changed).unwrap();
+        let back: Settings = serde_json::from_str(&text).unwrap();
+        assert_eq!(back, changed);
+    }
+
+    #[test]
+    fn old_files_get_new_defaults() {
+        let settings: Settings = serde_json::from_str(r#"{"dark": true, "pins": ["firefox.desktop"]}"#).unwrap();
+        assert_eq!(settings.bar, BarSettings::default());
+        assert_eq!(settings.profile, ProfileSettings::default());
+        assert!(settings.lock.show_media);
+        assert!(settings.desktop_tiles);
+        assert_eq!(settings.pins, vec![String::from("firefox.desktop")]);
+
+        let mut wild: Settings = serde_json::from_str(r#"{"opacity": 0.05, "bar": {"spacing": 99}}"#).unwrap();
+        wild.clamp();
+        assert_eq!(wild.opacity, 0.4);
+        assert_eq!(wild.bar.spacing, 20.0);
+    }
+
+    #[test]
+    fn parses_variant_names() {
+        assert_eq!(SchemeVariant::parse("tonal-spot"), Some(SchemeVariant::TonalSpot));
+        assert_eq!(SchemeVariant::parse("Fruit Salad"), Some(SchemeVariant::FruitSalad));
+        assert_eq!(SchemeVariant::parse("nope"), None);
+    }
+}

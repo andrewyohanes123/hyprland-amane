@@ -1,0 +1,15 @@
+pub mod apps_index;
+pub mod audio_devices;
+pub mod bt_agent;
+pub mod clipboard;
+pub mod clock;
+pub mod emoji;
+pub mod hypr;
+pub mod media_art;
+pub mod netinfo;
+pub mod notif;
+pub mod power;
+pub mod spotify;
+pub mod sysstats;
+pub mod ui_state;
+pub mod wallpapers;
