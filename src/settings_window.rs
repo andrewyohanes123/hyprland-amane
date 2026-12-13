@@ -384,13 +384,24 @@ fn bar(t: &Colors, width: f32) -> Column {
     .gap(6.0);
 
     Column::new(vec![
-        Box::new(group(t, "Style", width, vec![Box::new(setting(
-            t,
-            "Floating bar",
-            "A rounded bar with space around it, instead of a strip along the top edge",
-            inner,
-            Box::new(ui::switch("settings:floating", settings.bar.floating, t, |on| Settings::change(move |settings| settings.bar.floating = on))),
-        ))])),
+        Box::new(group(t, "Style", width, vec![
+            Box::new(setting(
+                t,
+                "Floating bar",
+                "A rounded bar with space around it, instead of a strip along the top edge",
+                inner,
+                Box::new(ui::switch("settings:floating", settings.bar.floating, t, |on| Settings::change(move |settings| settings.bar.floating = on))),
+            )),
+            Box::new(setting(
+                t,
+                "Show on hover in fullscreen",
+                "Move the pointer to the top edge to see the bar over a fullscreen app",
+                inner,
+                Box::new(ui::switch("settings:peek", settings.bar.peek_fullscreen, t, |on| {
+                    Settings::change(move |settings| settings.bar.peek_fullscreen = on)
+                })),
+            )),
+        ])),
         Box::new(group(t, "Spacing", width, vec![
             Box::new(ui::text("Room between and inside the bar's items. The bar updates when you let go.", 13.0, t.on_surface_variant)),
             Box::new(slider),

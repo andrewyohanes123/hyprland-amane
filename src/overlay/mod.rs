@@ -74,8 +74,8 @@ pub fn changed(before: Option<&Open>, after: Option<&Open>) {
     }
 }
 
-/// How far a popup slides down as it opens. The fade starts at `FADE_FROM`, so the
-/// slide is what the eye follows.
+/// How far a popup slides down as it opens (the notification sidebar slides in from
+/// the right instead). The fade starts at `FADE_FROM`, so the slide is what the eye follows.
 const SLIDE: f32 = 42.0;
 const FADE_FROM: f32 = 0.35;
 const OPEN_TIME: Duration = Duration::from_millis(280);
@@ -171,6 +171,8 @@ fn motion(key: &str, open: Option<&Panel>) -> (Option<Panel>, f32) {
 /// Room around a card's window for its shadow.
 const SHADOW_SIDE: f32 = 28.0;
 const SHADOW_BELOW: f32 = 36.0;
+/// Between the notification sidebar and the screen's right edge.
+const SIDEBAR_GAP: f32 = 8.0;
 
 /// The full-screen overlay: launcher, clipboard, emoji, power and the lock preview.
 /// While a card is open it is the card's backdrop instead: transparent, still, one
@@ -231,7 +233,8 @@ pub fn view(monitor: &Monitor) -> LayerWindow {
 
 /// A card hanging from the bar (calendar, media, sound, network, bluetooth, battery,
 /// tray menus, notification center) in a window only as big as the card: animating
-/// it redraws far fewer pixels than a full-screen window would.
+/// it redraws far fewer pixels than a full-screen window would. Cards slide down from
+/// under the bar; the notification center slides in from the right edge.
 pub fn card_view(monitor: &Monitor) -> LayerWindow {
     let open = Ui::read().open_on(&monitor.name).cloned().filter(|panel| !panel.is_fullscreen());
     let t = Theme::read().c;
@@ -245,18 +248,40 @@ pub fn card_view(monitor: &Monitor) -> LayerWindow {
 
     let name = monitor.name.clone();
     let window = match (&drawn, card) {
-        (Some(panel), Some(card)) => {
+        (Some(Panel::Notifications), Some(card)) => {
+            let (card_width, card_height) = ui::measure(&card);
+            let (card_width, card_height) = (card_width.unwrap_or(420.0), card_height.unwrap_or(400.0));
+
+            /*
+             * slides in from past the screen's right edge, which is the window's, and
+             * back out the same way; no fade, as it comes from off-screen anyway and an
+             * opacity group this tall would cost every frame
+             */
+            let shift = (1.0 - progress) * (card_width + SIDEBAR_GAP);
+            let content = card.translate(SHADOW_SIDE + shift, 0.0);
+
+            LayerWindow::new()
+                .width(card_width + SHADOW_SIDE + SIDEBAR_GAP)
+                .height(card_height + SHADOW_BELOW)
+                .anchor_vertical(amane::Vertical::Top)
+                .anchor_horizontal(amane::Horizontal::Right)
+                .margin(amane::Margin { top: DROP as i32, right: 0, bottom: 0, left: 0 })
+                .layer(Layer::Overlay)
+                .space(Zone::Respect)
+                .keyboard(Keyboard::Exclusive)
+                .namespace("hs-overlay")
+                .visible(true)
+                .on_key(move |key| on_key(key, &name))
+                .child(Stack::new(vec![Box::new(content)]).width(Parent).height(Parent))
+        }
+        (Some(_), Some(card)) => {
             let (card_width, card_height) = ui::measure(&card);
             let (card_width, card_height) = (card_width.unwrap_or(360.0), card_height.unwrap_or(400.0));
 
-            let x = if *panel == Panel::Notifications {
-                screen_width - card_width - 8.0
-            } else {
-                match anchor(&monitor.name) {
-                    Anchor::Left(left) => left,
-                    Anchor::Right(right) => screen_width - right - card_width,
-                    Anchor::Center => (screen_width - card_width) / 2.0,
-                }
+            let x = match anchor(&monitor.name) {
+                Anchor::Left(left) => left,
+                Anchor::Right(right) => screen_width - right - card_width,
+                Anchor::Center => (screen_width - card_width) / 2.0,
             };
             let x = x.clamp(8.0, (screen_width - card_width - 8.0).max(8.0));
 

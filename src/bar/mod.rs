@@ -2,9 +2,11 @@
 //! playing (Spotify first) on the left, the clock in the middle, tray and status indicators on the right.
 //!
 //! Every size comes from [`BarMetrics`], built from the spacing setting; the bar is
-//! either docked along the top edge or floating with a gap around it.
+//! either docked along the top edge or floating with a gap around it. Over a
+//! fullscreen app, which covers it, [`peek`] slides a copy down from the top edge.
 
 mod left;
+pub mod peek;
 mod right;
 
 use amane::{
@@ -93,14 +95,27 @@ pub fn view(monitor: &Monitor) -> LayerWindow {
     let t = Theme::read().c;
     let m = BarMetrics::current();
 
-    let left = Row::new(left::islands(&t, &m, monitor)).gap(m.gap).align(Center);
-    let right = Row::new(right::islands(&t, &m, monitor)).gap(m.gap).align(Center);
-    let clock = clock(&t, &m, &monitor.name);
+    LayerWindow::new()
+        .width(Full)
+        .height(m.window)
+        .anchor_vertical(Vertical::Top)
+        .layer(Layer::Top)
+        .space(Zone::Reserve)
+        .namespace("hs-bar")
+        .child(content(&t, &m, monitor))
+}
+
+/// Everything the bar draws, filling its window: docked or floating, with the gap
+/// around a floating bar. The peek window over fullscreen apps draws it too.
+fn content(t: &Colors, m: &BarMetrics, monitor: &Monitor) -> Rectangle {
+    let left = Row::new(left::islands(t, m, monitor)).gap(m.gap).align(Center);
+    let right = Row::new(right::islands(t, m, monitor)).gap(m.gap).align(Center);
+    let clock = clock(t, m, &monitor.name);
 
     let content: Box<dyn Widget> = if m.floating {
         // three floating islands: left, center and right, each on its own surface
-        let sides = Row::new(children![section(&t, &m, left), ui::grow(), section(&t, &m, right)]).width(Parent).align(Center);
-        let middle = Rectangle::new().width(Parent).height(m.bar).align_child(Center, Center).child(section(&t, &m, clock));
+        let sides = Row::new(children![section(t, m, left), ui::grow(), section(t, m, right)]).width(Parent).align(Center);
+        let middle = Rectangle::new().width(Parent).height(m.bar).align_child(Center, Center).child(section(t, m, clock));
         Box::new(Stack::new(children![sides, middle]).width(Parent).height(m.bar))
     } else {
         let sides = Row::new(children![left, ui::grow(), right]).width(Parent).align(Center);
@@ -122,20 +137,11 @@ pub fn view(monitor: &Monitor) -> LayerWindow {
         )
     };
 
-    LayerWindow::new()
-        .width(Full)
-        .height(m.window)
-        .anchor_vertical(Vertical::Top)
-        .layer(Layer::Top)
-        .space(Zone::Reserve)
-        .namespace("hs-bar")
-        .child(
-            Rectangle::new()
-                .width(Parent)
-                .height(Parent)
-                .padding(Padding { top: m.inset, right: m.inset, bottom: m.inset_bottom, left: m.inset })
-                .child(Row::new(vec![content]).width(Parent)),
-        )
+    Rectangle::new()
+        .width(Parent)
+        .height(Parent)
+        .padding(Padding { top: m.inset, right: m.inset, bottom: m.inset_bottom, left: m.inset })
+        .child(Row::new(vec![content]).width(Parent))
 }
 
 /// One floating section of the bar: a rounded surface around a group of islands.
@@ -201,7 +207,7 @@ mod tests {
     use super::*;
 
     fn with(spacing: f32, floating: bool) -> BarMetrics {
-        BarMetrics::from(&BarSettings { spacing, floating })
+        BarMetrics::from(&BarSettings { spacing, floating, ..BarSettings::default() })
     }
 
     #[test]

@@ -111,6 +111,8 @@ fn main() {
         .window_per_monitor(wallpaper::view)
         .window_per_monitor(desktop::view)
         .window_per_monitor(bar::view)
+        // before the overlay windows, so cards and the notification sidebar stay above it
+        .window_per_monitor(bar::peek::view)
         .window_per_monitor(overlay::view)
         .window_per_monitor(overlay::card_view)
         .window_per_monitor(notifications::toasts)

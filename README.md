@@ -2,10 +2,10 @@
 
 A Material You desktop shell for Hyprland, built on [amane](https://github.com/MystiaFin/amane), styled after illogical-impulse.
 
-- **Bar** (every monitor): workspaces, the app on that monitor, what's playing, date and time, tray, CPU temperature, Bluetooth, sound, network, battery, notifications and power.
+- **Bar** (every monitor): workspaces, the app on that monitor, what's playing, date and time, tray, CPU temperature, Bluetooth, sound, network, battery, notifications and power. Over a fullscreen app, push the pointer to the top edge and the bar slides down; it hides again shortly after the pointer leaves.
 - **Now playing** everywhere (bar, card, lock screen, desktop tile) shows Spotify when it's open, otherwise whichever MPRIS player is active.
 - **Cards** under the bar: media player, calendar, Bluetooth (with a pairing agent), sound devices and per-app volume, network adapters with IP details, battery and power mode, and tray menus.
-- **Notification center**: quick toggles, a color-scheme switcher, and notifications grouped by app. Toasts show on the focused monitor.
+- **Notification center**: quick toggles, a color-scheme switcher, and notifications grouped by app. It slides in from the right edge, and so do toasts, which show on the focused monitor.
 - **Launcher**: Spotlight-style search over desktop files. Right-click an app to pin it or run one of its actions, such as Firefox's private window.
 - **Clipboard history** (cliphist) and an **emoji picker** that types the emoji into the focused app.
 - **Desktop tiles** for CPU (with temperature), RAM, disk usage, disk I/O, network and now playing. Drag a tile to move it: it follows the pointer and the others make room. Right-click a tile to resize it (Small, Medium, Wide, Large) or remove it; Settings → Desktop turns each kind on or off.
@@ -47,7 +47,7 @@ amane is a pinned git dependency. Its CLI can't add other crates, so this projec
 | `tray`, `tray-menu <n>` | list tray items, open item *n*'s menu |
 | `settings [profile\|appearance\|bar\|wallpaper\|lock\|desktop\|close]` | open the settings window (on a page), or close it |
 | `tile add\|remove <cpu\|memory\|disk\|diskio\|network\|nowplaying>` | put a tile on every monitor (first free cell), or take it off |
-| `config <key> <value>` | `bar.floating`, `bar.spacing` (4 to 20), `opacity` (0.4 to 1), `dark`, `desktop_tiles`, `lock.show_media`, `lock.clock_24h`, `wallpaper.fit` |
+| `config <key> <value>` | `bar.floating`, `bar.spacing` (4 to 20), `bar.peek` (the bar over fullscreen apps), `opacity` (0.4 to 1), `dark`, `desktop_tiles`, `lock.show_media`, `lock.clock_24h`, `wallpaper.fit` |
 | `wallpaper <path> [monitor]` | set the wallpaper for every monitor, or for one |
 | `lock` | lock the session |
 | `lock-preview [clock\|signin]` | show the lock screen without locking; it checks your password but never unlocks anything |
@@ -66,7 +66,7 @@ hl.bind("SUPER + period", hl.dsp.exec_cmd("hyprland-shell msg emoji"))
 - Cache (cover art, tray icons, emoji images, clipboard thumbnails): `~/.cache/hyprland-shell/`
 - `assets/emoji.tsv` is generated from Unicode's `emoji-test.txt` by `scripts/gen-emoji.py`.
 
-Layer namespaces for Hyprland rules: `hs-bar`, `hs-overlay`, `hs-toasts`, `hs-desktop`, `hs-wallpaper`. Debug: `HS_TILES_ON_TOP=1` raises the desktop tiles above windows.
+Layer namespaces for Hyprland rules: `hs-bar` (also the bar that slides over fullscreen apps), `hs-overlay`, `hs-toasts`, `hs-desktop`, `hs-wallpaper`. Debug: `HS_TILES_ON_TOP=1` raises the desktop tiles above windows.
 
 ## Trying the lock screen safely
 

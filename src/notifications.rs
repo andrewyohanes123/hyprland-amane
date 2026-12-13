@@ -54,13 +54,13 @@ pub fn toasts(monitor: &Monitor) -> LayerWindow {
     let cards: Vec<Box<dyn Widget>> = shown
         .iter()
         .map(|notification| {
-            // each new toast slides down into place, fading in on the way
+            // each new toast slides in from past the screen's right edge, which is the window's
             let progress = arrival(notification.id());
             let card = card(&t, notification, TOAST_WIDTH, true, now);
             let card_height = ui::height_of(&card);
             areas.push(InputArea { x: TOAST_PADDING as i32, y: top as i32, width: TOAST_WIDTH as i32, height: card_height.ceil() as i32 });
             top += card_height + TOAST_GAP;
-            Box::new(card.opacity(0.35 + 0.65 * progress).translate(0.0, -(1.0 - progress) * 36.0)) as Box<dyn Widget>
+            Box::new(card.translate((1.0 - progress) * (TOAST_WIDTH + TOAST_PADDING), 0.0)) as Box<dyn Widget>
         })
         .collect();
     ARRIVALS.with_borrow_mut(|arrivals| arrivals.retain(|id, _| ids.contains(id)));

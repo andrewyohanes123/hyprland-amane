@@ -175,11 +175,13 @@ pub struct BarSettings {
     pub floating: bool,
     /// Space between and inside the bar's items, 4 to 20.
     pub spacing: f32,
+    /// Slide the bar down over a fullscreen app when the pointer touches the top edge.
+    pub peek_fullscreen: bool,
 }
 
 impl Default for BarSettings {
     fn default() -> Self {
-        Self { floating: false, spacing: 10.0 }
+        Self { floating: false, spacing: 10.0, peek_fullscreen: true }
     }
 }
 
@@ -492,6 +494,10 @@ impl Settings {
                 let spacing = number()?;
                 Settings::change(|settings| settings.bar.spacing = spacing);
             }
+            "bar.peek" => {
+                let peek = flag()?;
+                Settings::change(|settings| settings.bar.peek_fullscreen = peek);
+            }
             "opacity" => {
                 let opacity = number()?;
                 // 70 and 0.7 both mean seventy percent
@@ -523,7 +529,7 @@ impl Settings {
             }
             _ => {
                 return Err(String::from(
-                    "keys: bar.floating, bar.spacing, opacity, dark, desktop_tiles, lock.show_media, lock.clock_24h, wallpaper.fit",
+                    "keys: bar.floating, bar.spacing, bar.peek, opacity, dark, desktop_tiles, lock.show_media, lock.clock_24h, wallpaper.fit",
                 ));
             }
         }

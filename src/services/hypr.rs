@@ -5,7 +5,7 @@
 //! the classic form first and falls back to the `hl.dsp` form, remembering which one
 //! Hyprland accepted (the same approach amane's own Hyprland backend takes).
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::env;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::os::unix::net::UnixStream;
@@ -129,12 +129,15 @@ pub struct Hypr {
     pub shown: HashMap<String, ShownWindow>,
     /// Every connected monitor's name.
     pub monitors: Vec<String>,
+    /// Monitors whose active workspace has a window in true fullscreen, which covers
+    /// the bar (a maximized window doesn't).
+    pub fullscreen: HashSet<String>,
 }
 
 /// Events after which a monitor may show a different window.
-const LAYOUT_EVENTS: [&str; 12] = [
+const LAYOUT_EVENTS: [&str; 13] = [
     "workspace", "workspacev2", "focusedmon", "openwindow", "closewindow", "movewindow", "movewindowv2",
-    "activewindowv2", "createworkspace", "destroyworkspace", "moveworkspace", "monitoradded",
+    "activewindowv2", "createworkspace", "destroyworkspace", "moveworkspace", "monitoradded", "fullscreen",
 ];
 
 impl Hypr {
@@ -154,7 +157,9 @@ impl Hypr {
                 state.focused_monitor = text(&monitor["name"]);
             }
 
-        state.shown = shown_windows();
+        let layout = layout();
+        state.shown = layout.shown;
+        state.fullscreen = layout.fullscreen;
         state
     }
 
@@ -212,14 +217,24 @@ fn monitor_names() -> Vec<String> {
     }
 }
 
-/// Asks Hyprland which window every monitor's active workspace shows.
-fn shown_windows() -> HashMap<String, ShownWindow> {
-    let mut shown = HashMap::new();
+/// What every monitor's active workspace shows.
+#[derive(Default)]
+struct Layout {
+    shown: HashMap<String, ShownWindow>,
+    fullscreen: HashSet<String>,
+}
+
+/// Asks Hyprland which window every monitor's active workspace shows, and which
+/// of those workspaces have a fullscreen window.
+fn layout() -> Layout {
+    let mut layout = Layout::default();
     let (Some(Value::Array(monitors)), Some(Value::Array(workspaces)), Some(Value::Array(clients))) =
         (request_json("monitors"), request_json("workspaces"), request_json("clients"))
     else {
-        return shown;
+        return layout;
     };
+
+    layout.fullscreen = fullscreen_monitors(&monitors, &clients);
 
     for monitor in &monitors {
         let active = monitor["activeWorkspace"]["id"].as_i64();
@@ -236,12 +251,29 @@ fn shown_windows() -> HashMap<String, ShownWindow> {
         if class.is_empty() || workspace["windows"].as_u64() == Some(0) {
             continue;
         }
-        shown.insert(
+        layout.shown.insert(
             text(&monitor["name"]),
             ShownWindow { address: address.trim_start_matches("0x").to_string(), class, title: text(&workspace["lastwindowtitle"]) },
         );
     }
-    shown
+    layout
+}
+
+/// Monitors whose active workspace has a client in true fullscreen. A client's
+/// `fullscreen` is a set of bits: 1 maximized, 2 fullscreen. The workspace's own
+/// `hasfullscreen` is true for maximized windows too, and those leave the bar visible.
+fn fullscreen_monitors(monitors: &[Value], clients: &[Value]) -> HashSet<String> {
+    monitors
+        .iter()
+        .filter(|monitor| {
+            let active = monitor["activeWorkspace"]["id"].as_i64();
+            active.is_some()
+                && clients.iter().any(|client| {
+                    client["workspace"]["id"].as_i64() == active && client["fullscreen"].as_i64().unwrap_or(0) & 2 != 0
+                })
+        })
+        .map(|monitor| text(&monitor["name"]))
+        .collect()
 }
 
 fn text(value: &Value) -> String {
@@ -277,9 +309,10 @@ impl Service for Hypr {
                         changed = true;
                     }
                     if LAYOUT_EVENTS.contains(&event) {
-                        let shown = shown_windows();
-                        if shown != next.shown {
-                            next.shown = shown;
+                        let layout = layout();
+                        if layout.shown != next.shown || layout.fullscreen != next.fullscreen {
+                            next.shown = layout.shown;
+                            next.fullscreen = layout.fullscreen;
                             changed = true;
                         }
                     }
@@ -313,5 +346,24 @@ mod tests {
         assert!(state.apply("focusedmon>>HDMI-A-1,3"));
         assert_eq!(state.focused_monitor, "HDMI-A-1");
         assert!(!state.apply("workspace>>3"));
+    }
+
+    #[test]
+    fn only_true_fullscreen_covers_the_bar() {
+        let monitor = |name: &str, workspace: i64| serde_json::json!({ "name": name, "activeWorkspace": { "id": workspace } });
+        let client = |workspace: i64, fullscreen: i64| serde_json::json!({ "workspace": { "id": workspace }, "fullscreen": fullscreen });
+        let fullscreen = |clients: &[Value]| {
+            let mut names: Vec<String> = fullscreen_monitors(&[monitor("eDP-1", 1), monitor("HDMI-A-1", 2)], clients).into_iter().collect();
+            names.sort();
+            names
+        };
+
+        assert!(fullscreen(&[client(1, 0)]).is_empty());
+        // maximized keeps the bar
+        assert!(fullscreen(&[client(1, 1)]).is_empty());
+        assert_eq!(fullscreen(&[client(1, 2)]), ["eDP-1"]);
+        assert_eq!(fullscreen(&[client(2, 3), client(1, 1)]), ["HDMI-A-1"]);
+        // a fullscreen window on a workspace no monitor shows
+        assert!(fullscreen(&[client(5, 2)]).is_empty());
     }
 }
