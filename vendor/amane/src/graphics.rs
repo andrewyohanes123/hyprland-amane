@@ -1,5 +1,7 @@
 mod cap;
 mod color;
+// hyprland-shell patch: color emoji inside text
+pub(crate) mod emoji;
 pub mod font;
 mod geometry;
 mod gpu;

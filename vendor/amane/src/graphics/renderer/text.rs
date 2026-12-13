@@ -3,7 +3,8 @@ use std::collections::HashMap;
 
 use swash::FontRef;
 
-use crate::graphics::{Area, BezierPath, Color, Outline, Renderer, Transform, font};
+use crate::graphics::emoji::{self, Piece};
+use crate::graphics::{Area, BezierPath, Color, Corners, Outline, Renderer, Transform, font};
 
 use super::Command;
 
@@ -53,21 +54,43 @@ impl Renderer {
 
         let mut pen = 0.0;
 
-        for letter in content.chars() {
-            let measured = font::measure_letter(font, letter, pixel_size);
-
+        for piece in emoji::pieces(font, content, pixel_size) {
             let letter_x = line_x + f32::round(pen);
 
-            pen += measured.advance;
+            pen += piece.advance();
 
-            self.commands.push(Command::Glyph {
-                font: measured.font,
-                id: measured.id,
-                size: pixel_size,
-                color,
-                x: letter_x,
-                y: baseline,
-            });
+            match piece {
+                Piece::Letter(measured) => self.commands.push(Command::Glyph {
+                    font: measured.font,
+                    id: measured.id,
+                    size: pixel_size,
+                    color,
+                    x: letter_x,
+                    y: baseline,
+                }),
+
+                // hyprland-shell patch: a color emoji is a picture at whole device pixels
+                Piece::Emoji { font, id, .. } => {
+                    let Some(picture) = emoji::picture(font, id, pixel_size) else {
+                        continue;
+                    };
+
+                    let area = Area::new(
+                        letter_x + picture.left,
+                        baseline + picture.top,
+                        picture.image.width() as f32,
+                        picture.image.height() as f32,
+                    );
+
+                    self.commands.push(Command::Image {
+                        image: picture.image,
+                        transform: Transform::from_translate(area.x, area.y),
+                        area,
+                        radius: Corners::default(),
+                        clip_transform: Transform::IDENTITY,
+                    });
+                }
+            }
         }
     }
 
@@ -85,12 +108,30 @@ impl Renderer {
 
         let mut pen_x = area.x;
 
-        for letter in content.chars() {
-            let measured = font::measure_letter(font, letter, size);
-
+        for piece in emoji::pieces(font, content, size) {
             let letter_x = pen_x;
 
-            pen_x += measured.advance;
+            pen_x += piece.advance();
+
+            let measured = match piece {
+                Piece::Letter(measured) => measured,
+
+                // hyprland-shell patch: a color emoji turns and stretches with the text as a picture
+                Piece::Emoji { font, id, .. } => {
+                    if let Some(picture) = emoji::picture(font, id, size) {
+                        let placement = Area::new(
+                            letter_x + picture.left,
+                            baseline + picture.top,
+                            picture.image.width() as f32,
+                            picture.image.height() as f32,
+                        );
+
+                        self.image(placement, Corners::default(), picture.image, placement);
+                    }
+
+                    continue;
+                }
+            };
 
             // a space has no outline but still moves the pen
             let Some(path) = outline(measured.font, measured.id) else {

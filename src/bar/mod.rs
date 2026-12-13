@@ -1,5 +1,5 @@
-//! The top bar, one per monitor: workspaces, the app on this monitor and Spotify on
-//! the left, the clock in the middle, tray and status indicators on the right.
+//! The top bar, one per monitor: workspaces, the app on this monitor and what's
+//! playing (Spotify first) on the left, the clock in the middle, tray and status indicators on the right.
 //!
 //! Every size comes from [`BarMetrics`], built from the spacing setting; the bar is
 //! either docked along the top edge or floating with a gap around it.

@@ -108,6 +108,31 @@ pub enum TileKind {
     Memory,
     Disk,
     DiskIo,
+    Network,
+    NowPlaying,
+}
+
+impl TileKind {
+    pub const ALL: [TileKind; 6] = [TileKind::Cpu, TileKind::Memory, TileKind::Disk, TileKind::DiskIo, TileKind::Network, TileKind::NowPlaying];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            TileKind::Cpu => "CPU",
+            TileKind::Memory => "Memory",
+            TileKind::Disk => "Disk usage",
+            TileKind::DiskIo => "Disk I/O",
+            TileKind::Network => "Network",
+            TileKind::NowPlaying => "Now playing",
+        }
+    }
+
+    /// `cpu`, `memory`, `disk`, `diskio`, `network`, `nowplaying`; also the labels.
+    pub fn parse(text: &str) -> Option<Self> {
+        let wanted = text.to_lowercase().replace(['-', '_', ' ', '/'], "");
+        Self::ALL.into_iter().find(|kind| {
+            format!("{kind:?}").to_lowercase() == wanted || kind.label().to_lowercase().replace([' ', '/'], "") == wanted
+        })
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -223,6 +248,7 @@ pub struct Settings {
     /// Desktop file ids of pinned launcher apps, in order.
     pub pins: Vec<String>,
     /// Tile layouts per monitor name.
+    #[serde(deserialize_with = "readable_tiles")]
     pub tiles: BTreeMap<String, Vec<TileConfig>>,
     /// Most recently used emoji first.
     pub recent_emoji: Vec<String>,
@@ -246,6 +272,38 @@ impl Default for Settings {
             recent_emoji: Vec::new(),
         }
     }
+}
+
+/// Keeps the tiles this version can read, so a tile kind added by a newer build
+/// drops only that tile instead of failing the whole settings file.
+fn readable_tiles<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<BTreeMap<String, Vec<TileConfig>>, D::Error> {
+    let raw = BTreeMap::<String, Vec<serde_json::Value>>::deserialize(deserializer)?;
+    Ok(raw
+        .into_iter()
+        .map(|(monitor, tiles)| (monitor, tiles.into_iter().filter_map(|tile| serde_json::from_value(tile).ok()).collect()))
+        .collect())
+}
+
+/// Reads a settings file. A value this version can't read resets only its own
+/// setting, not every setting; the error says what didn't read cleanly.
+fn parse(text: &str) -> (Settings, Option<serde_json::Error>) {
+    let error = match serde_json::from_str(text) {
+        Ok(settings) => return (settings, None),
+        Err(error) => error,
+    };
+    let Ok(serde_json::Value::Object(fields)) = serde_json::from_str(text) else {
+        return (Settings::default(), Some(error));
+    };
+    // every field has a default, so each one can be tried on its own
+    let readable: serde_json::Map<String, serde_json::Value> = fields
+        .into_iter()
+        .filter(|(key, value)| {
+            let alone = serde_json::Map::from_iter([(key.clone(), value.clone())]);
+            serde_json::from_value::<Settings>(serde_json::Value::Object(alone)).is_ok()
+        })
+        .collect();
+    let settings = serde_json::from_value(serde_json::Value::Object(readable)).unwrap_or_default();
+    (settings, Some(error))
 }
 
 pub fn config_dir() -> PathBuf {
@@ -341,10 +399,24 @@ const SAVE_AFTER: Duration = Duration::from_millis(400);
 
 impl Service for Settings {
     fn new() -> Self {
-        let mut settings: Settings = fs::read_to_string(settings_path())
-            .ok()
-            .and_then(|text| serde_json::from_str(&text).ok())
-            .unwrap_or_default();
+        let path = settings_path();
+        let mut settings = match fs::read_to_string(&path) {
+            Ok(text) => {
+                let (settings, error) = parse(&text);
+                if let Some(error) = error {
+                    // the next save rewrites the file without what couldn't be read, so keep the original
+                    let backup = path.with_extension("json.bak");
+                    let _ = fs::write(&backup, &text);
+                    eprintln!(
+                        "hyprland-shell: some settings in {} can't be read ({error}); the original is kept as {}",
+                        path.display(),
+                        backup.display()
+                    );
+                }
+                settings
+            }
+            Err(_) => Settings::default(),
+        };
         settings.clamp();
         settings
     }
@@ -507,6 +579,52 @@ mod tests {
         wild.clamp();
         assert_eq!(wild.opacity, 0.4);
         assert_eq!(wild.bar.spacing, 20.0);
+    }
+
+    #[test]
+    fn unknown_tile_kinds_drop_only_that_tile() {
+        let text = r#"{
+            "pins": ["firefox.desktop"],
+            "profile": {"name": "Me"},
+            "tiles": {"DP-1": [
+                {"kind": "Cpu", "size": "Small", "column": 0, "row": 0},
+                {"kind": "Weather", "size": "Small", "column": 1, "row": 0}
+            ]}
+        }"#;
+        let (settings, error) = parse(text);
+        assert!(error.is_none());
+        assert_eq!(settings.pins, vec![String::from("firefox.desktop")]);
+        assert_eq!(settings.profile.name.as_deref(), Some("Me"));
+        let tiles = &settings.tiles["DP-1"];
+        assert_eq!(tiles.len(), 1);
+        assert_eq!(tiles[0].kind, TileKind::Cpu);
+    }
+
+    #[test]
+    fn a_bad_value_resets_only_its_setting() {
+        let text = r#"{"opacity": "x", "dark": false, "pins": ["firefox.desktop"], "profile": {"name": "Me"}}"#;
+        let (settings, error) = parse(text);
+        assert!(error.is_some());
+        assert_eq!(settings.opacity, Settings::default().opacity);
+        assert!(!settings.dark);
+        assert_eq!(settings.pins, vec![String::from("firefox.desktop")]);
+        assert_eq!(settings.profile.name.as_deref(), Some("Me"));
+
+        let (settings, error) = parse("not json");
+        assert!(error.is_some());
+        assert_eq!(settings, Settings::default());
+    }
+
+    #[test]
+    fn parses_tile_kinds() {
+        assert_eq!(TileKind::parse("nowplaying"), Some(TileKind::NowPlaying));
+        assert_eq!(TileKind::parse("now-playing"), Some(TileKind::NowPlaying));
+        assert_eq!(TileKind::parse("diskio"), Some(TileKind::DiskIo));
+        assert_eq!(TileKind::parse("Disk I/O"), Some(TileKind::DiskIo));
+        assert_eq!(TileKind::parse("ram"), None);
+        for kind in TileKind::ALL {
+            assert_eq!(TileKind::parse(&format!("{kind:?}")), Some(kind));
+        }
     }
 
     #[test]

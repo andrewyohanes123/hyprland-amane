@@ -15,14 +15,13 @@ use std::time::{Duration, Instant};
 
 use amane::{
     Animation, Battery, Center, Color, Column, Easing, Full, Gradient, Image, Key, Layer,
-    LayerWindow, Link, Lock, Media, Monitor, Network, Padding, Pam, PamConfig, PamResult, Parent,
+    LayerWindow, Link, Lock, Monitor, Network, Padding, Pam, PamConfig, PamResult, Parent,
     Rectangle, Row, Scroll, Service, Shadow, Stack, TextInput, Weight, Widget, children, window_size,
 };
 
 use crate::services::clock::Clock;
 use crate::services::hypr::Hypr;
-use crate::services::media_art;
-use crate::services::spotify::Spotify;
+use crate::services::now_playing::NowPlaying;
 use crate::settings::Settings;
 use crate::theme::{Colors, Theme, alpha, icons};
 use crate::ui;
@@ -473,17 +472,11 @@ fn sign_in_panel(t: &Colors, preview: bool, checking: bool, failed: bool, previe
 
 /// What's playing: Spotify if it's open, otherwise whichever player is active.
 fn now_playing(t: &Colors, _width: f32) -> Option<Rectangle> {
-    let spotify = Spotify::read().clone();
-    let (title, artist, art, playing, spotify_open) = if spotify.running {
-        (spotify.title.clone(), spotify.artist.clone(), spotify.art.clone(), spotify.playing, true)
-    } else {
-        let media = Media::read();
-        let player = media.active()?;
-        if player.title().is_empty() {
-            return None;
-        }
-        (player.title().to_string(), player.artist().to_string(), media_art::ready(player.art_url()), player.playing(), false)
-    };
+    let playing = NowPlaying::read().clone();
+    if !playing.active || playing.title.is_empty() {
+        return None;
+    }
+    let (title, artist, art) = (playing.title, playing.artist, playing.art);
 
     let cover: Box<dyn Widget> = match art {
         Some(path) => Box::new(Rectangle::new().width(56.0).height(56.0).radius(14.0).fill(Image::cover(path).thumbnail(112, 112))),
@@ -492,12 +485,10 @@ fn now_playing(t: &Colors, _width: f32) -> Option<Rectangle> {
         ),
     };
 
-    let control = |key: &str, codepoint: char, size: f32, action: fn(bool)| {
-        ui::icon_button(key, codepoint, size, Color::TRANSPARENT, Color::WHITE, move |_| action(spotify_open))
+    let control = |key: &str, codepoint: char, size: f32, action: fn()| {
+        ui::icon_button(key, codepoint, size, Color::TRANSPARENT, Color::WHITE, move |_| action())
     };
-    let play_pause: fn(bool) = |spotify| if spotify { Spotify::play_pause() } else { Media::play_pause() };
-    let previous: fn(bool) = |spotify| if spotify { Spotify::previous() } else { Media::previous() };
-    let next: fn(bool) = |spotify| if spotify { Spotify::next() } else { Media::next() };
+    let playing = playing.playing;
 
     let texts = Column::new(children![
         ui::strong(title, 15.0, Color::WHITE).elide(),
@@ -509,9 +500,9 @@ fn now_playing(t: &Colors, _width: f32) -> Option<Rectangle> {
     let row = Row::new(vec![
         cover,
         Box::new(texts),
-        Box::new(control("lock:media:prev", icons::SKIP_PREVIOUS, 40.0, previous)),
-        Box::new(control("lock:media:play", if playing { icons::PAUSE } else { icons::PLAY_ARROW }, 44.0, play_pause)),
-        Box::new(control("lock:media:next", icons::SKIP_NEXT, 40.0, next)),
+        Box::new(control("lock:media:prev", icons::SKIP_PREVIOUS, 40.0, NowPlaying::previous)),
+        Box::new(control("lock:media:play", if playing { icons::PAUSE } else { icons::PLAY_ARROW }, 44.0, NowPlaying::play_pause)),
+        Box::new(control("lock:media:next", icons::SKIP_NEXT, 40.0, NowPlaying::next)),
     ])
     .gap(10.0)
     .align(Center)
@@ -571,9 +562,9 @@ fn power_menu_card(t: &Colors) -> Rectangle {
         Box::new(ui::interactive(rect, key, Color::TRANSPARENT, t.on_surface)) as Box<dyn Widget>
     };
     let column = Column::new(vec![
-        item("lock:sleep", icons::BEDTIME, "Sleep", "systemctl suspend"),
-        item("lock:restart", icons::RESTART_ALT, "Restart", "systemctl reboot"),
-        item("lock:shutdown", icons::POWER_SETTINGS_NEW, "Shut down", "systemctl poweroff"),
+        item("lock:sleep", icons::BEDTIME, "Sleep", crate::overlay::power::SUSPEND),
+        item("lock:restart", icons::RESTART_ALT, "Restart", crate::overlay::power::REBOOT),
+        item("lock:shutdown", icons::POWER_SETTINGS_NEW, "Shut down", crate::overlay::power::POWEROFF),
     ])
     .gap(2.0);
     Rectangle::new()

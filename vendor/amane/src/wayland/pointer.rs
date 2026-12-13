@@ -87,11 +87,12 @@ impl WaylandState {
                     return false;
                 };
 
-                if button == Button::Left {
-                    pointer.stop_drag();
-                }
+                // hyprland-shell patch: the end of a drag counts as handled too
+                let ended = button == Button::Left && pointer.stop_drag();
 
-                pointer.release(button)
+                let released = pointer.release(button);
+
+                ended || released
             }
 
             PointerEventKind::Axis {

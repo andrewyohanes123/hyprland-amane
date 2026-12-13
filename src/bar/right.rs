@@ -1,12 +1,14 @@
-//! Right side of the bar: tray, status indicators, notifications and power.
+//! Right side of the bar: tray, CPU temperature, status indicators, notifications
+//! and power.
 
 use amane::{
-    Audio, Battery, Bluetooth, Button, Center, Color, Full, Link, Monitor, Network, Notifications,
+    Audio, Battery, Bluetooth, Button, Center, Color, Full, Monitor, Network, Notifications,
     Rectangle, Row, Scroll, Service, Stack, Widget, children,
 };
 
 use super::{Anchor, BarMetrics, island_with, toggle};
 use crate::services::notif::NotificationState;
+use crate::services::thermal::{self, CpuTemp};
 use crate::services::ui_state::{Panel, Ui};
 use crate::settings::{BarPart, Part, Settings};
 use crate::theme::{Colors, icons};
@@ -29,6 +31,11 @@ pub fn islands(t: &Colors, m: &BarMetrics, monitor: &Monitor) -> Vec<Box<dyn Wid
     let status = status(t, m, monitor, right);
     right += ui::width_of(&status) + m.gap;
     reversed.push(Box::new(status));
+
+    if let Some(temperature) = temperature(t, m) {
+        right += ui::width_of(&temperature) + m.gap;
+        reversed.push(Box::new(temperature));
+    }
 
     if let Some(tray) = crate::tray::bar_island(t, m, monitor, right) {
         reversed.push(Box::new(tray));
@@ -63,6 +70,20 @@ fn power(t: &Colors, m: &BarMetrics, monitor: &Monitor) -> Rectangle {
     let rect = island_with(t, m, content, (m.island - picture) / 2.0).on_click(move |_| Ui::toggle(Panel::Power, &monitor));
     let fill = if open { t.secondary_container } else { t.surface_container };
     ui::interactive(rect, &key, fill, t.on_surface)
+}
+
+/// The CPU's temperature, red once it runs hot; nothing without a sensor. It reads
+/// whole degrees only, so the bar redraws when the number changes, not every poll.
+fn temperature(t: &Colors, m: &BarMetrics) -> Option<Rectangle> {
+    let celsius = CpuTemp::read().celsius?;
+    let color = if f32::from(celsius) >= thermal::HOT { t.error } else { t.on_surface };
+    let content = Row::new(children![
+        ui::icon(icons::THERMOSTAT, 18.0, color),
+        ui::strong(format!("{celsius}°"), 12.0, color),
+    ])
+    .gap(2.0)
+    .align(Center);
+    Some(super::island(t, m, content))
 }
 
 fn notifications(t: &Colors, m: &BarMetrics, monitor: &Monitor, right: f32) -> Rectangle {
@@ -181,20 +202,7 @@ fn status(t: &Colors, m: &BarMetrics, monitor: &Monitor, right: f32) -> Rectangl
     });
 
     let network = Network::read();
-    let codepoint = match network.link() {
-        Link::Wifi => match network.strength() {
-            0..=20 => icons::SIGNAL_WIFI_0_BAR,
-            21..=40 => icons::NETWORK_WIFI_1_BAR,
-            41..=60 => icons::NETWORK_WIFI_2_BAR,
-            61..=80 => icons::NETWORK_WIFI_3_BAR,
-            _ => icons::SIGNAL_WIFI_4_BAR,
-        },
-        Link::Wired => icons::LAN,
-        Link::Other => icons::PUBLIC,
-        Link::Offline => {
-            if network.wifi_enabled() { icons::SIGNAL_WIFI_0_BAR } else { icons::WIFI_OFF }
-        }
-    };
+    let codepoint = icons::network(network.link(), network.strength(), network.wifi_enabled());
     drop(network);
     let color = if open(&Panel::Network) { t.on_secondary_container } else { t.on_surface };
     items.push(Item {

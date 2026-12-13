@@ -36,7 +36,25 @@ pub fn defaults() -> Vec<TileConfig> {
         TileConfig { kind: TileKind::Memory, size: TileSize::Medium, column: 2, row: 0 },
         TileConfig { kind: TileKind::Disk, size: TileSize::Medium, column: 0, row: 2 },
         TileConfig { kind: TileKind::DiskIo, size: TileSize::Medium, column: 2, row: 2 },
+        TileConfig { kind: TileKind::Network, size: TileSize::Medium, column: 0, row: 4 },
+        TileConfig { kind: TileKind::NowPlaying, size: TileSize::Medium, column: 2, row: 4 },
     ]
+}
+
+/// The first cell, in reading order, where a tile of this size fits without
+/// covering another; `None` when the grid is full.
+pub fn first_free(tiles: &[TileConfig], size: TileSize, columns: u32, rows: u32) -> Option<(u32, u32)> {
+    let mut candidate = TileConfig { kind: TileKind::Cpu, size, column: 0, row: 0 };
+    for row in 0..rows {
+        for column in 0..columns {
+            candidate.column = column;
+            candidate.row = row;
+            if fits(&candidate, columns, rows) && tiles.iter().all(|tile| !overlaps(&candidate, tile)) {
+                return Some((column, row));
+            }
+        }
+    }
+    None
 }
 
 fn overlaps(a: &TileConfig, b: &TileConfig) -> bool {
@@ -51,7 +69,9 @@ fn fits(tile: &TileConfig, columns: u32, rows: u32) -> bool {
 }
 
 /// Keeps every tile inside the grid and moves tiles off `fixed` (the one just moved or
-/// resized) and off each other, to the first free cell in reading order.
+/// resized). Tiles it doesn't land on never move; each tile it does land on goes to the
+/// free cell nearest to where it was, biggest first, so nothing is pushed onto a third
+/// tile and the layout doesn't reshuffle as a tile is dragged across it.
 pub fn resolve(tiles: &mut [TileConfig], fixed: usize, columns: u32, rows: u32) {
     let columns = columns.max(1);
     let rows = rows.max(1);
@@ -63,33 +83,50 @@ pub fn resolve(tiles: &mut [TileConfig], fixed: usize, columns: u32, rows: u32) 
         tile.row = tile.row.min(rows.saturating_sub(height));
     }
 
-    let order: Vec<usize> = std::iter::once(fixed).chain((0..tiles.len()).filter(|index| *index != fixed)).collect();
     let mut placed: Vec<usize> = Vec::new();
+    if fixed < tiles.len() {
+        placed.push(fixed);
+    }
 
-    for index in order {
-        if index >= tiles.len() {
-            continue;
+    // every tile that can stay where it is does, earlier tiles winning old overlaps
+    let mut displaced: Vec<usize> = Vec::new();
+    for index in (0..tiles.len()).filter(|index| *index != fixed) {
+        let clear = fits(&tiles[index], columns, rows) && placed.iter().all(|other| !overlaps(&tiles[index], &tiles[*other]));
+        if clear {
+            placed.push(index);
+        } else {
+            displaced.push(index);
         }
-        let clear = |tile: &TileConfig, placed: &[usize], tiles: &[TileConfig]| {
-            fits(tile, columns, rows) && placed.iter().all(|other| !overlaps(tile, &tiles[*other]))
-        };
-        if !clear(&tiles[index], &placed, tiles) {
-            let mut candidate = tiles[index];
-            let mut found = false;
-            'search: for row in 0..rows {
-                for column in 0..columns {
-                    candidate.column = column;
-                    candidate.row = row;
-                    if clear(&candidate, &placed, tiles) {
-                        found = true;
-                        break 'search;
-                    }
+    }
+
+    // big tiles are the hardest to fit, so they choose first; the sort keeps layout
+    // order among tiles of one size
+    displaced.sort_by_key(|index| {
+        let (width, height) = tiles[*index].size.cells();
+        std::cmp::Reverse(width * height)
+    });
+
+    for index in displaced {
+        let original = tiles[index];
+        let mut nearest: Option<(u64, TileConfig)> = None;
+        for row in 0..rows {
+            for column in 0..columns {
+                let candidate = TileConfig { column, row, ..original };
+                if !fits(&candidate, columns, rows) || placed.iter().any(|other| overlaps(&candidate, &tiles[*other])) {
+                    continue;
+                }
+                let dx = i64::from(column) - i64::from(original.column);
+                let dy = i64::from(row) - i64::from(original.row);
+                let distance = (dx * dx + dy * dy) as u64;
+                // ties go to the first cell in reading order
+                if nearest.is_none_or(|(best, _)| distance < best) {
+                    nearest = Some((distance, candidate));
                 }
             }
-            // a full grid leaves the tile where it was rather than losing it
-            if found {
-                tiles[index] = candidate;
-            }
+        }
+        // a full grid leaves the tile where it was rather than losing it
+        if let Some((_, tile)) = nearest {
+            tiles[index] = tile;
         }
         placed.push(index);
     }
@@ -126,6 +163,69 @@ mod tests {
             }
         }
         assert_eq!((tiles[0].column, tiles[0].row), (0, 0));
+    }
+
+    #[test]
+    fn finds_the_first_free_cell() {
+        let tiles = defaults();
+        // the defaults fill a 4 by 6 block; a medium tile goes to its right
+        assert_eq!(first_free(&tiles, TileSize::Medium, 10, 10), Some((4, 0)));
+        // in a 4 column grid it goes below
+        assert_eq!(first_free(&tiles, TileSize::Medium, 4, 10), Some((0, 6)));
+        assert_eq!(first_free(&tiles, TileSize::Large, 4, 8), None);
+        assert_eq!(first_free(&[], TileSize::Small, 1, 1), Some((0, 0)));
+    }
+
+    #[test]
+    fn defaults_do_not_overlap() {
+        let tiles = defaults();
+        for (index, a) in tiles.iter().enumerate() {
+            for b in tiles.iter().skip(index + 1) {
+                assert!(!overlaps(a, b), "{a:?} overlaps {b:?}");
+            }
+        }
+    }
+
+    fn no_overlaps(tiles: &[TileConfig]) {
+        for (index, a) in tiles.iter().enumerate() {
+            for b in tiles.iter().skip(index + 1) {
+                assert!(!overlaps(a, b), "{a:?} overlaps {b:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn only_the_tile_landed_on_moves_and_not_far() {
+        let before = defaults();
+        let mut tiles = before.clone();
+        // Network (0,4) dragged onto CPU (0,0)
+        tiles[4].column = 0;
+        tiles[4].row = 0;
+        resolve(&mut tiles, 4, 12, 10);
+        no_overlaps(&tiles);
+        assert_eq!((tiles[4].column, tiles[4].row), (0, 0));
+        // everything else stays put
+        for index in [1, 2, 3, 5] {
+            assert_eq!(tiles[index], before[index], "{:?} moved", tiles[index].kind);
+        }
+        // CPU steps aside by two cells, not to some far corner
+        assert_eq!((tiles[0].column, tiles[0].row), (4, 0));
+    }
+
+    #[test]
+    fn a_pushed_tile_never_lands_on_a_third_one() {
+        // a row of medium tiles with no room to their left
+        let mut tiles: Vec<TileConfig> = (0..4).map(|index| TileConfig { kind: TileKind::Cpu, size: TileSize::Medium, column: index * 2, row: 0 }).collect();
+        let before = tiles.clone();
+        // the last one dropped onto the first
+        tiles[3].column = 0;
+        resolve(&mut tiles, 3, 8, 6);
+        no_overlaps(&tiles);
+        // the middle two never move
+        assert_eq!(tiles[1], before[1]);
+        assert_eq!(tiles[2], before[2]);
+        // the first takes the nearest free spot: just below where it was
+        assert_eq!((tiles[0].column, tiles[0].row), (0, 2));
     }
 
     #[test]

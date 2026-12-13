@@ -60,9 +60,10 @@ impl Pointer {
         self.pressed = None;
 
         // the release will not reach this window, so the drag ends here
-        self.dragged = None;
+        // hyprland-shell patch: and its target is told so
+        let ended = self.stop_drag();
 
-        self.update_hovered(Vec::new())
+        self.update_hovered(Vec::new()) || ended
     }
 
     // tells the targets the pointer entered or left, and returns whether any were told
@@ -169,8 +170,25 @@ impl Pointer {
         self.drag()
     }
 
-    pub fn stop_drag(&mut self) {
-        self.dragged = None;
+    // hyprland-shell patch: tells the dragged target the drag is over, and returns
+    // whether it had a handler for that
+    pub fn stop_drag(&mut self) -> bool {
+        let Some(index) = self.dragged.take() else {
+            return false;
+        };
+
+        // a redraw since the press may have removed this target
+        let Some(end) = self
+            .targets
+            .get(index)
+            .and_then(|target| target.handlers.drag_end.clone())
+        else {
+            return false;
+        };
+
+        end();
+
+        true
     }
 
     // keeps reporting to the target pressed on, even after the pointer leaves it

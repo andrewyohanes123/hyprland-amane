@@ -1,5 +1,6 @@
-//! System numbers for the desktop tiles: every CPU core, memory and swap, disk
-//! usage per mount, and disk throughput, each with a short history for graphs.
+//! System numbers for the desktop tiles: every CPU core and its temperature, memory
+//! and swap, disk usage per mount, disk and network throughput, each with a short
+//! history for graphs.
 
 use std::collections::{HashSet, VecDeque};
 use std::fs;
@@ -66,6 +67,56 @@ pub fn is_whole_disk(name: &str) -> bool {
         return !rest.is_empty() && rest.chars().all(|c| c.is_ascii_lowercase());
     }
     digits_tail("xvd") && name.chars().all(|c| c.is_ascii_lowercase())
+}
+
+/// Interfaces that only carry other interfaces' traffic, or none that leaves the machine.
+fn is_virtual(name: &str) -> bool {
+    name == "lo" || ["veth", "docker", "br-", "virbr", "podman", "cni", "flannel", "vnet"].iter().any(|prefix| name.starts_with(prefix))
+}
+
+/// Bytes received and sent so far per interface, from /proc/net/dev.
+pub fn parse_net_dev(text: &str) -> Vec<(String, u64, u64)> {
+    text.lines()
+        .filter_map(|line| {
+            let (name, values) = line.split_once(':')?;
+            let values: Vec<u64> = values.split_whitespace().filter_map(|value| value.parse().ok()).collect();
+            // receive bytes is the first column, transmit bytes the ninth
+            Some((name.trim().to_string(), *values.first()?, *values.get(8)?))
+        })
+        .collect()
+}
+
+/// The interface the default route leaves through, the lowest metric winning.
+pub fn default_interface(route: &str) -> Option<String> {
+    route
+        .lines()
+        .skip(1)
+        .filter_map(|line| {
+            let fields: Vec<&str> = line.split_whitespace().collect();
+            let (name, destination, mask, metric) = (*fields.first()?, *fields.get(1)?, *fields.get(7)?, fields.get(6)?.parse::<u32>().ok()?);
+            (destination == "00000000" && mask == "00000000").then(|| (metric, name.to_string()))
+        })
+        .min()
+        .map(|(_, name)| name)
+}
+
+/// Received and sent bytes for the default route's interface, or for every real
+/// interface when there is no default route.
+pub fn net_totals(counters: &[(String, u64, u64)], interface: Option<&str>) -> (u64, u64) {
+    counters
+        .iter()
+        .filter(|(name, ..)| match interface {
+            Some(interface) => name == interface,
+            None => !is_virtual(name),
+        })
+        .fold((0, 0), |(received, sent), (_, rx, tx)| (received + rx, sent + tx))
+}
+
+/// The first IPv4 address in `ip -4 -o addr show` output, without its prefix length.
+pub fn parse_ipv4(text: &str) -> Option<String> {
+    let mut words = text.split_whitespace();
+    words.find(|word| *word == "inet")?;
+    Some(words.next()?.split('/').next()?.to_string())
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -149,6 +200,16 @@ pub struct SysStats {
     pub write_rate: f64,
     pub read_history: VecDeque<f64>,
     pub write_history: VecDeque<f64>,
+    /// The CPU's temperature in °C, `None` without a sensor.
+    pub cpu_temp: Option<f32>,
+    /// Bytes per second through the network.
+    pub down_rate: f64,
+    pub up_rate: f64,
+    pub down_history: VecDeque<f64>,
+    pub up_history: VecDeque<f64>,
+    /// The interface the default route uses, empty when offline.
+    pub interface: String,
+    pub address: Option<String>,
 }
 
 impl SysStats {
@@ -172,6 +233,12 @@ impl Service for SysStats {
     fn listen() {
         let mut previous_cpu = parse_stat(&fs::read_to_string("/proc/stat").unwrap_or_default());
         let mut previous_io = parse_diskstats(&fs::read_to_string("/proc/diskstats").unwrap_or_default());
+        let route = || default_interface(&fs::read_to_string("/proc/net/route").unwrap_or_default());
+        let net = |interface: Option<&str>| net_totals(&parse_net_dev(&fs::read_to_string("/proc/net/dev").unwrap_or_default()), interface);
+        let mut interface = route();
+        let mut previous_net = net(interface.as_deref());
+        let mut address: Option<String> = None;
+        let mut address_checked: Option<Instant> = None;
         let mut previous_time = Instant::now();
         let mut mounts_checked: Option<Instant> = None;
         let mut mounts = Vec::new();
@@ -190,6 +257,24 @@ impl Service for SysStats {
             let read_rate = io.0.saturating_sub(previous_io.0) as f64 / elapsed;
             let write_rate = io.1.saturating_sub(previous_io.1) as f64 / elapsed;
             previous_io = io;
+
+            // a new default route (Wi-Fi to wired, say) restarts the counting
+            let route_now = route();
+            let net_now = net(route_now.as_deref());
+            let (down_rate, up_rate) = if route_now == interface {
+                (net_now.0.saturating_sub(previous_net.0) as f64 / elapsed, net_now.1.saturating_sub(previous_net.1) as f64 / elapsed)
+            } else {
+                address_checked = None;
+                (0.0, 0.0)
+            };
+            interface = route_now;
+            previous_net = net_now;
+
+            if address_checked.is_none_or(|checked| checked.elapsed() > Duration::from_secs(10)) {
+                address_checked = Some(Instant::now());
+                address = interface.as_deref().and_then(|name| parse_ipv4(&amane::output(&format!("ip -4 -o addr show dev {}", crate::services::apps_index::shell_quote(name)))));
+            }
+            let cpu_temp = crate::services::thermal::read_celsius();
 
             // disk usage changes slowly; every 10 seconds is plenty
             if mounts_checked.is_none_or(|checked| checked.elapsed() > Duration::from_secs(10)) {
@@ -221,6 +306,13 @@ impl Service for SysStats {
             stats.write_rate = write_rate;
             push(&mut stats.read_history, read_rate);
             push(&mut stats.write_history, write_rate);
+            stats.cpu_temp = cpu_temp;
+            stats.down_rate = down_rate;
+            stats.up_rate = up_rate;
+            push(&mut stats.down_history, down_rate);
+            push(&mut stats.up_history, up_rate);
+            stats.interface = interface.clone().unwrap_or_default();
+            stats.address = address.clone();
         }
     }
 }
@@ -270,6 +362,28 @@ mod tests {
             parse_mounts(text),
             vec![(String::from("/"), String::from("/dev/nvme0n1p2")), (String::from("/mnt/My Disk"), String::from("/dev/sda1"))]
         );
+    }
+
+    #[test]
+    fn reads_network_counters_for_the_default_route() {
+        let dev = "Inter-|   Receive |  Transmit\n face |bytes packets|bytes packets\n    lo: 500 5 0 0 0 0 0 0 500 5 0 0 0 0 0 0\nenp4s0: 9000 90 0 0 0 0 0 0 1200 12 0 0 0 0 0 0\n wlan0: 300 3 0 0 0 0 0 0 40 1 0 0 0 0 0 0\nveth12: 70 1 0 0 0 0 0 0 70 1 0 0 0 0 0 0\n";
+        let counters = parse_net_dev(dev);
+        assert_eq!(counters.len(), 4);
+        assert_eq!(counters[1], (String::from("enp4s0"), 9000, 1200));
+        assert_eq!(net_totals(&counters, Some("wlan0")), (300, 40));
+        // without a default route, loopback and container links don't count
+        assert_eq!(net_totals(&counters, None), (9300, 1240));
+
+        let route = "Iface\tDestination\tGateway\tFlags\tRefCnt\tUse\tMetric\tMask\tMTU\tWindow\tIRTT\nwlan0\t00000000\t0101A8C0\t0003\t0\t0\t600\t00000000\t0\t0\t0\nenp4s0\t00000000\t01D50A0A\t0003\t0\t0\t100\t00000000\t0\t0\t0\nenp4s0\t00D50A0A\t00000000\t0001\t0\t0\t100\t00FFFFFF\t0\t0\t0\n";
+        assert_eq!(default_interface(route), Some(String::from("enp4s0")));
+        assert_eq!(default_interface("Iface\tDestination\n"), None);
+    }
+
+    #[test]
+    fn reads_an_ipv4_address() {
+        let text = "2: enp4s0    inet 10.10.213.15/24 brd 10.10.213.255 scope global dynamic enp4s0\\       valid_lft 46821sec";
+        assert_eq!(parse_ipv4(text), Some(String::from("10.10.213.15")));
+        assert_eq!(parse_ipv4(""), None);
     }
 
     #[test]

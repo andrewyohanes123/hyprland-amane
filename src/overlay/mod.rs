@@ -13,7 +13,7 @@ mod emoji;
 mod launcher;
 mod media;
 mod network;
-mod power;
+pub mod power;
 mod sound;
 
 use std::cell::RefCell;

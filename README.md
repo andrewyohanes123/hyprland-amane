@@ -2,19 +2,20 @@
 
 A Material You desktop shell for Hyprland, built on [amane](https://github.com/MystiaFin/amane), styled after illogical-impulse.
 
-- **Bar** (every monitor): workspaces, the app on that monitor, Spotify, date and time, tray, Bluetooth, sound, network, battery, notifications and power.
-- **Cards** under the bar: Spotify player, calendar, Bluetooth (with a pairing agent), sound devices and per-app volume, network adapters with IP details, battery and power mode, and tray menus.
+- **Bar** (every monitor): workspaces, the app on that monitor, what's playing, date and time, tray, CPU temperature, Bluetooth, sound, network, battery, notifications and power.
+- **Now playing** everywhere (bar, card, lock screen, desktop tile) shows Spotify when it's open, otherwise whichever MPRIS player is active.
+- **Cards** under the bar: media player, calendar, Bluetooth (with a pairing agent), sound devices and per-app volume, network adapters with IP details, battery and power mode, and tray menus.
 - **Notification center**: quick toggles, a color-scheme switcher, and notifications grouped by app. Toasts show on the focused monitor.
 - **Launcher**: Spotlight-style search over desktop files. Right-click an app to pin it or run one of its actions, such as Firefox's private window.
 - **Clipboard history** (cliphist) and an **emoji picker** that types the emoji into the focused app.
-- **Desktop tiles** for CPU, RAM, disk usage and disk I/O. Right-click a tile to resize it (Small, Medium, Wide, Large); drag it to move it.
+- **Desktop tiles** for CPU (with temperature), RAM, disk usage, disk I/O, network and now playing. Drag a tile to move it: it follows the pointer and the others make room. Right-click a tile to resize it (Small, Medium, Wide, Large) or remove it; Settings → Desktop turns each kind on or off.
 - **Wallpaper** (replaces hyprpaper): one image for every monitor, with optional per-monitor images, Fill/Fit/Stretch, and a crossfade. The color theme follows the wallpaper.
 - **Lock screen** in the style of Windows 11: a big clock with now playing, then a sign-in view with blur, your avatar and a password field. Passwords are checked with PAM's `login` policy.
 - **Shell Settings** window (`msg settings`, the gear in the notification center, or "Shell Settings" in the launcher). It covers your profile (picture and display name, shown on the bar, the session dialog and the lock screen), the color scheme, transparency (applied everywhere), the bar style (floating or docked) and spacing, wallpapers, the lock screen, and desktop tiles.
 
 ## Requirements
 
-- Hyprland, NetworkManager, BlueZ, PipeWire (`pactl`), UPower.
+- Hyprland, NetworkManager, BlueZ, PipeWire (`pactl`), UPower, and logind (systemd-logind or elogind): suspend, hibernate, reboot and shut down run `loginctl`.
 - `cliphist`, `wl-clipboard`, `wtype`, `curl`, and `fc-match` from fontconfig.
 - Optional: `power-profiles-daemon` for power modes, `nm-connection-editor`, `hyprlock`.
 - Fonts: run `scripts/setup-fonts.sh`, which installs Material Symbols Rounded and Rubik into `~/.local/share/fonts`. Color emoji come from Noto Color Emoji.
@@ -45,6 +46,7 @@ amane is a pinned git dependency. Its CLI can't add other crates, so this projec
 | `theme seed #rrggbb` | seed color |
 | `tray`, `tray-menu <n>` | list tray items, open item *n*'s menu |
 | `settings [profile\|appearance\|bar\|wallpaper\|lock\|desktop\|close]` | open the settings window (on a page), or close it |
+| `tile add\|remove <cpu\|memory\|disk\|diskio\|network\|nowplaying>` | put a tile on every monitor (first free cell), or take it off |
 | `config <key> <value>` | `bar.floating`, `bar.spacing` (4 to 20), `opacity` (0.4 to 1), `dark`, `desktop_tiles`, `lock.show_media`, `lock.clock_24h`, `wallpaper.fit` |
 | `wallpaper <path> [monitor]` | set the wallpaper for every monitor, or for one |
 | `lock` | lock the session |

@@ -13,7 +13,7 @@ use amane::{
 use crate::services::hypr::Hypr;
 use crate::services::ui_state::{Panel, Ui};
 use crate::services::wallpapers::Wallpapers;
-use crate::settings::{Settings, ThemeSource, WallpaperFit};
+use crate::settings::{Settings, ThemeSource, TileKind, WallpaperFit};
 use crate::theme::{Colors, Theme, icons};
 use crate::ui;
 use crate::wallpaper;
@@ -616,20 +616,47 @@ fn lock_screen(t: &Colors, width: f32) -> Column {
 fn desktop(t: &Colors, width: f32) -> Column {
     let inner = width - 40.0;
     let settings = Settings::read().clone();
-    Column::new(vec![Box::new(group(t, "Desktop tiles", width, vec![
-        Box::new(setting(t, "Show tiles", "CPU, memory, disk and disk I/O on the desktop", inner, Box::new(ui::switch("settings:tiles", settings.desktop_tiles, t, |on| {
-            Settings::change(move |settings| settings.desktop_tiles = on)
-        })))),
-        Box::new(setting(
-            t,
-            "Tile layout",
-            "Right-click a tile to resize it, drag it to move it",
-            inner,
-            Box::new(ui::pill_button("settings:tiles:reset", Some(icons::GRID_VIEW), "Reset layout", 40.0, t.secondary_container, t.on_secondary_container, |_| {
-                Settings::change(|settings| settings.tiles.clear())
-            })),
-        )),
-    ]))])
+
+    let tiles: Vec<Box<dyn Widget>> = TileKind::ALL
+        .into_iter()
+        .map(|kind| {
+            let detail = match kind {
+                TileKind::Cpu => "Usage per core and temperature",
+                TileKind::Memory => "RAM and swap in use",
+                TileKind::Disk => "Space used on each disk",
+                TileKind::DiskIo => "Disk reads and writes per second",
+                TileKind::Network => "Connection, download and upload speed",
+                TileKind::NowPlaying => "Spotify first, otherwise any open player",
+            };
+            let switch = ui::switch(&format!("settings:tile:{kind:?}"), crate::desktop::shows(kind), t, move |on| {
+                if on {
+                    crate::desktop::add_tile(kind);
+                } else {
+                    crate::desktop::remove_tile(kind);
+                }
+            });
+            Box::new(setting(t, kind.label(), detail, inner, Box::new(switch))) as Box<dyn Widget>
+        })
+        .collect();
+
+    Column::new(vec![
+        Box::new(group(t, "Desktop tiles", width, vec![
+            Box::new(setting(t, "Show tiles", "System and media tiles on the desktop", inner, Box::new(ui::switch("settings:tiles", settings.desktop_tiles, t, |on| {
+                Settings::change(move |settings| settings.desktop_tiles = on)
+            })))),
+            Box::new(setting(
+                t,
+                "Tile layout",
+                "Right-click a tile to resize or remove it, drag it to move it",
+                inner,
+                Box::new(ui::pill_button("settings:tiles:reset", Some(icons::GRID_VIEW), "Reset layout", 40.0, t.secondary_container, t.on_secondary_container, |_| {
+                    Settings::change(|settings| settings.tiles.clear())
+                })),
+            )),
+        ])) as Box<dyn Widget>,
+        Box::new(group(t, "Tiles", width, tiles)),
+    ])
+    .gap(16.0)
 }
 
 /// Slider values on their way to the settings. Dragging changes these at full speed

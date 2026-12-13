@@ -78,6 +78,7 @@ fn main() {
             },
             _ => String::from("usage: config <key> <value>"),
         })
+        .ipc("tile", desktop::ipc)
         .ipc("wallpaper", |arguments| {
             let Some(path) = arguments.first() else {
                 return String::from("usage: wallpaper <path> [monitor]");

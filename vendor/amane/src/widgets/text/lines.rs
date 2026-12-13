@@ -1,6 +1,7 @@
 use swash::FontRef;
 use swash::zeno::Bounds;
 
+use crate::graphics::emoji::{self, Piece};
 use crate::graphics::font;
 
 // how text that is too wide for its area gets handled
@@ -11,14 +12,9 @@ pub struct Rules {
     pub max_lines: Option<usize>,
 }
 
+// hyprland-shell patch: measured in pieces, so an emoji sequence counts once
 pub fn measure(content: &str, font: FontRef<'static>, size: f32) -> f32 {
-    let mut total = 0.0;
-
-    for letter in content.chars() {
-        total += font::measure_letter(font, letter, size).advance;
-    }
-
-    total
+    emoji::pieces(font, content, size).iter().map(Piece::advance).sum()
 }
 
 // the height of one line, from the top of the tallest letter to the bottom of the lowest
@@ -131,16 +127,24 @@ pub fn ink(content: &str, font: FontRef<'static>, size: f32) -> (f32, f32) {
     let mut left = f32::MAX;
     let mut right = f32::MIN;
 
-    for letter in content.chars() {
-        let measured = font::measure_letter(font, letter, size);
+    for piece in emoji::pieces(font, content, size) {
+        match &piece {
+            // a space has no ink, only an advance
+            Piece::Letter(measured) => {
+                if let Some(bounds) = bounds(measured.font, measured.id) {
+                    left = left.min(pen + bounds.min.x * measured.units);
+                    right = right.max(pen + bounds.max.x * measured.units);
+                }
+            }
 
-        // a space has no ink, only an advance
-        if let Some(bounds) = bounds(measured.font, measured.id) {
-            left = left.min(pen + bounds.min.x * measured.units);
-            right = right.max(pen + bounds.max.x * measured.units);
+            // hyprland-shell patch: an emoji's picture fills its advance
+            Piece::Emoji { advance, .. } => {
+                left = left.min(pen);
+                right = right.max(pen + advance);
+            }
         }
 
-        pen += measured.advance;
+        pen += piece.advance();
     }
 
     // nothing but spaces is as wide as its advance

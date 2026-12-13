@@ -127,6 +127,9 @@ pub const FAVORITE: char = '\u{e87e}';
 pub const ARROW_UPWARD: char = '\u{e5d8}';
 pub const ARROW_DOWNWARD: char = '\u{e5db}';
 pub const SWAP_VERT: char = '\u{e8d5}';
+pub const DOWNLOAD: char = '\u{f090}';
+pub const UPLOAD: char = '\u{f09b}';
+pub const THERMOSTAT: char = '\u{f076}';
 pub const INFO: char = '\u{e88e}';
 pub const ERROR: char = '\u{f8b6}';
 pub const WARNING: char = '\u{f083}';
@@ -161,3 +164,21 @@ pub const PERSON: char = '\u{f0d3}';
 pub const ADD_A_PHOTO: char = '\u{e439}';
 pub const HIDE_IMAGE: char = '\u{f022}';
 pub const BADGE: char = '\u{ea67}';
+
+/// The icon for the network connection: Wi-Fi bars by signal, a cable, or offline.
+pub fn network(link: amane::Link, strength: u8, wifi_enabled: bool) -> char {
+    match link {
+        amane::Link::Wifi => match strength {
+            0..=20 => SIGNAL_WIFI_0_BAR,
+            21..=40 => NETWORK_WIFI_1_BAR,
+            41..=60 => NETWORK_WIFI_2_BAR,
+            61..=80 => NETWORK_WIFI_3_BAR,
+            _ => SIGNAL_WIFI_4_BAR,
+        },
+        amane::Link::Wired => LAN,
+        amane::Link::Other => PUBLIC,
+        amane::Link::Offline => {
+            if wifi_enabled { SIGNAL_WIFI_0_BAR } else { WIFI_OFF }
+        }
+    }
+}

@@ -284,7 +284,8 @@ fn fontconfig_weight(weight: u16) -> i32 {
     }
 }
 
-fn load_file(path: &str, index: u32) -> FontRef<'static> {
+// hyprland-shell patch: also used to load the color emoji font
+pub(crate) fn load_file(path: &str, index: u32) -> FontRef<'static> {
     let key = format!("{path} {index}");
 
     let mut loaded = LOADED.lock().unwrap_or_else(PoisonError::into_inner);

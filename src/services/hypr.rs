@@ -45,23 +45,25 @@ enum Syntax {
 
 static SYNTAX: OnceLock<Syntax> = OnceLock::new();
 
-/// Runs a dispatcher, in whichever syntax the running config accepts.
-pub fn dispatch(classic: &str, lua: &str) {
+/// Runs a dispatcher, in whichever syntax the running config accepts, and says
+/// whether Hyprland accepted it.
+pub fn dispatch(classic: &str, lua: &str) -> bool {
     let classic = format!("dispatch {classic}");
     let lua = format!("dispatch {lua}");
+    let accepted = |reply: Option<String>| reply.is_some_and(|reply| reply.trim().starts_with("ok"));
 
     match SYNTAX.get() {
-        Some(Syntax::Classic) => {
-            let _ = request(&classic);
-        }
-        Some(Syntax::Lua) => {
-            let _ = request(&lua);
-        }
+        Some(Syntax::Classic) => accepted(request(&classic)),
+        Some(Syntax::Lua) => accepted(request(&lua)),
         None => {
             if request(&classic).is_some_and(|reply| reply.trim() == "ok") {
                 let _ = SYNTAX.set(Syntax::Classic);
-            } else if request(&lua).is_some_and(|reply| reply.trim().starts_with("ok")) {
+                true
+            } else if accepted(request(&lua)) {
                 let _ = SYNTAX.set(Syntax::Lua);
+                true
+            } else {
+                false
             }
         }
     }
@@ -100,9 +102,13 @@ pub fn refocus_after_unlock() {
     });
 }
 
-/// Ends the Hyprland session.
+/// Ends the Hyprland session; if Hyprland refuses, logind ends the login session.
 pub fn exit() {
-    thread::spawn(|| dispatch("exit", "hl.dsp.exit()"));
+    thread::spawn(|| {
+        if !dispatch("exit", "hl.dsp.exit()") {
+            amane::spawn("loginctl terminate-session \"$XDG_SESSION_ID\"");
+        }
+    });
 }
 
 /// The window a monitor shows on its active workspace.

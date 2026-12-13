@@ -14,6 +14,8 @@ pub type ScrollHandler = Rc<dyn Fn(Scroll)>;
 pub type KeyHandler = Rc<dyn Fn(Key)>;
 pub type PointHandler = Rc<dyn Fn(Point)>;
 pub type DropHandler = Rc<dyn Fn(Vec<PathBuf>)>;
+// hyprland-shell patch: told once a drag ends
+pub type EndHandler = Rc<dyn Fn()>;
 
 #[derive(Clone, Default)]
 pub struct Handlers {
@@ -21,6 +23,8 @@ pub struct Handlers {
     pub hover: Option<HoverHandler>,
     pub scroll: Option<ScrollHandler>,
     pub drag: Option<PointHandler>,
+    // hyprland-shell patch: runs when the drag this target started ends
+    pub drag_end: Option<EndHandler>,
     pub motion: Option<PointHandler>,
     pub drop: Option<DropHandler>,
 

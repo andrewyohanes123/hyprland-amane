@@ -37,6 +37,16 @@ impl Rectangle {
         self
     }
 
+    /*
+     * hyprland-shell patch: runs once when a drag that started on the rectangle
+     * ends, by letting go of the button or by the pointer leaving the window
+     */
+    pub fn on_drag_end(mut self, handler: impl Fn() + 'static) -> Self {
+        self.handlers.drag_end = Some(Rc::new(handler));
+
+        self
+    }
+
     // how the pointer looks while it is over the rectangle
     pub fn cursor(mut self, cursor: Cursor) -> Self {
         self.handlers.cursor = Some(cursor);

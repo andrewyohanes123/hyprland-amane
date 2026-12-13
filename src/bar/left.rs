@@ -1,4 +1,4 @@
-//! Left side of the bar: workspaces, the app on this monitor, and Spotify.
+//! Left side of the bar: workspaces, the app on this monitor, and what's playing.
 
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -12,7 +12,7 @@ use amane::{
 use super::{Anchor, BarMetrics, island, island_with, toggle};
 use crate::services::apps_index::AppIndex;
 use crate::services::hypr::Hypr;
-use crate::services::spotify::Spotify;
+use crate::services::now_playing::NowPlaying;
 use crate::services::ui_state::{Panel, Ui};
 use crate::theme::{Colors, icons};
 use crate::ui;
@@ -219,8 +219,8 @@ fn pretty_class(class: &str) -> String {
 }
 
 fn spotify(t: &Colors, m: &BarMetrics, monitor: &Monitor, x: f32) -> Option<Rectangle> {
-    let spotify = Spotify::read().clone();
-    if !spotify.running {
+    let spotify = NowPlaying::read().clone();
+    if !spotify.active {
         return None;
     }
 
@@ -242,7 +242,7 @@ fn spotify(t: &Colors, m: &BarMetrics, monitor: &Monitor, x: f32) -> Option<Rect
     };
 
     let state = if spotify.playing { icons::PAUSE } else { icons::PLAY_ARROW };
-    let title = if spotify.title.is_empty() { String::from("Spotify") } else { spotify.title.clone() };
+    let title = if spotify.title.is_empty() { spotify.identity.clone() } else { spotify.title.clone() };
 
     let content = Row::new(vec![
         cover,
@@ -259,14 +259,14 @@ fn spotify(t: &Colors, m: &BarMetrics, monitor: &Monitor, x: f32) -> Option<Rect
     // the cover sits close to the island's rounded end
     let rect = island_with(t, m, content, (m.island - 28.0) / 2.0 + 2.0)
         .on_click(move |button| match button {
-            Button::Middle => Spotify::play_pause(),
+            Button::Middle => NowPlaying::play_pause(),
             _ => toggle(Panel::Media, &monitor, Anchor::Left(x)),
         })
         .on_scroll(|scroll: Scroll| {
             if scroll.y > 0.5 {
-                Spotify::next();
+                NowPlaying::next();
             } else if scroll.y < -0.5 {
-                Spotify::previous();
+                NowPlaying::previous();
             }
         });
 

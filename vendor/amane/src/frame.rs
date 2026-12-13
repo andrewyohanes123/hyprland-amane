@@ -173,6 +173,38 @@ mod tests {
         assert_eq!(dragged.get(), crate::Point { x: 50.0, y: 20.0 });
     }
 
+    // hyprland-shell patch: the end of a drag reaches the target it started on
+    #[test]
+    fn drag_end_reaches_the_dragged_target_once() {
+        let ended = Rc::new(Cell::new(0));
+        let root = block(40.0, 20.0).on_drag(|_| {}).on_drag_end({
+            let ended = ended.clone();
+            move || ended.set(ended.get() + 1)
+        });
+
+        let frame = build(&root, 200, 100, 1.0, ScaleFactor::new(1.0));
+        let mut pointer = Pointer::default();
+        pointer.set_targets(frame.targets);
+        pointer.move_to(10.0, 10.0);
+
+        assert!(pointer.start_drag());
+        pointer.move_to(150.0, 80.0);
+        assert!(pointer.drag());
+        assert!(pointer.stop_drag());
+        assert_eq!(ended.get(), 1);
+
+        // nothing is dragged any more, so a second release or a leave tells nobody
+        assert!(!pointer.stop_drag());
+        pointer.leave();
+        assert_eq!(ended.get(), 1);
+
+        // leaving the window mid-drag ends it too
+        pointer.move_to(10.0, 10.0);
+        assert!(pointer.start_drag());
+        pointer.leave();
+        assert_eq!(ended.get(), 2);
+    }
+
     #[test]
     fn row_gives_the_rest_to_parent_sized_children() {
         let row = Row::new(children![

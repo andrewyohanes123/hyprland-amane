@@ -40,6 +40,15 @@ impl Bitmap {
         }
     }
 
+    // hyprland-shell patch: a picture made in memory, like a color emoji
+    pub(crate) fn new(width: u32, height: u32, pixels: Vec<u8>) -> Self {
+        Self {
+            width,
+            height,
+            pixels: Arc::new(pixels),
+        }
+    }
+
     pub fn width(&self) -> u32 {
         self.width
     }

@@ -18,10 +18,28 @@ const ACTIONS: [(char, &str); 6] = [
     (icons::POWER_SETTINGS_NEW, "Shut down"),
 ];
 
+/// Power commands go through logind (elogind on OpenRC, systemd-logind elsewhere):
+/// `systemctl` only exists under systemd, `loginctl` works with both.
+pub const SUSPEND: &str = "loginctl suspend";
+pub const HIBERNATE: &str = "loginctl hibernate";
+pub const REBOOT: &str = "loginctl reboot";
+pub const POWEROFF: &str = "loginctl poweroff";
+
 static SELECTED: AtomicUsize = AtomicUsize::new(0);
 
 pub fn reset() {
     SELECTED.store(0, Ordering::Relaxed);
+}
+
+/// The command an action runs; lock and log out are handled inside the shell.
+fn command(index: usize) -> Option<&'static str> {
+    match index {
+        2 => Some(SUSPEND),
+        3 => Some(HIBERNATE),
+        4 => Some(REBOOT),
+        5 => Some(POWEROFF),
+        _ => None,
+    }
 }
 
 fn run(index: usize) {
@@ -29,11 +47,11 @@ fn run(index: usize) {
     match index {
         0 => crate::lock::lock(),
         1 => hypr::exit(),
-        2 => amane::spawn("systemctl suspend"),
-        3 => amane::spawn("systemctl hibernate"),
-        4 => amane::spawn("systemctl reboot"),
-        5 => amane::spawn("systemctl poweroff"),
-        _ => {}
+        _ => {
+            if let Some(command) = command(index) {
+                amane::spawn(command);
+            }
+        }
     }
 }
 
@@ -135,4 +153,17 @@ pub fn view(t: &Colors, width: f32, height: f32) -> Rectangle {
         .on_click(|_| {})
         .child(panel)
         .translate(((width - card_width) / 2.0).max(0.0), ((height - card_height) / 2.0).max(0.0))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn power_actions_go_through_logind() {
+        let expected = [None, None, Some("loginctl suspend"), Some("loginctl hibernate"), Some("loginctl reboot"), Some("loginctl poweroff")];
+        for (index, wanted) in expected.into_iter().enumerate() {
+            assert_eq!(command(index), wanted, "{}", ACTIONS[index].1);
+        }
+    }
 }

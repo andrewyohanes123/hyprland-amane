@@ -1,4 +1,5 @@
-//! The Spotify card: cover over a blurred copy of itself, seek bar and controls.
+//! The now playing card (Spotify first, then any player): cover over a blurred copy
+//! of itself, seek bar and controls.
 
 use std::time::Duration;
 
@@ -7,7 +8,7 @@ use amane::{
     Widget, children,
 };
 
-use crate::services::spotify::Spotify;
+use crate::services::now_playing::NowPlaying;
 use crate::theme::{Colors, alpha, icons};
 use crate::ui;
 
@@ -15,8 +16,8 @@ const WIDTH: f32 = 400.0;
 const HEIGHT: f32 = 236.0;
 
 pub fn card(t: &Colors) -> Option<Rectangle> {
-    let spotify = Spotify::read().clone();
-    if !spotify.running {
+    let spotify = NowPlaying::read().clone();
+    if !spotify.active {
         return None;
     }
 
@@ -43,7 +44,7 @@ pub fn card(t: &Colors) -> Option<Rectangle> {
     };
 
     let mut details = children![
-        ui::text("Spotify", 12.0, t.primary),
+        ui::text(spotify.identity.clone(), 12.0, t.primary).elide(),
         ui::strong(spotify.title.clone(), 18.0, t.on_surface).elide(),
         ui::text(spotify.artist.clone(), 14.0, t.on_surface_variant).elide(),
     ];
@@ -62,7 +63,7 @@ pub fn card(t: &Colors) -> Option<Rectangle> {
         spotify.position.as_secs_f32() / spotify.length.as_secs_f32()
     };
 
-    let seek = ui::slider(inner, 8.0, fraction, t, Spotify::seek);
+    let seek = ui::slider(inner, 8.0, fraction, t, NowPlaying::seek);
     let times = Row::new(children![
         ui::text(clock(spotify.position), 12.0, t.on_surface_variant),
         ui::grow(),
@@ -84,26 +85,28 @@ pub fn card(t: &Colors) -> Option<Rectangle> {
             .height(48.0)
             .radius(if spotify.playing { 16.0 } else { 24.0 })
             .align_child(Center, Center)
-            .on_click(|_| Spotify::play_pause())
+            .on_click(|_| NowPlaying::play_pause())
             .child(ui::icon(play, 28.0, t.on_primary_container));
         ui::interactive(rect, "media:play", t.primary_container, t.on_primary_container)
     };
 
-    let controls = Row::new(children![
-        ui::icon_button("media:shuffle", icons::SHUFFLE, 40.0, Color::TRANSPARENT, shuffle_color, |_| {
-            Spotify::toggle_shuffle()
-        }),
-        ui::icon_button("media:prev", icons::SKIP_PREVIOUS, 44.0, Color::TRANSPARENT, t.on_surface, |_| {
-            Spotify::previous()
-        }),
-        play_button,
-        ui::icon_button("media:next", icons::SKIP_NEXT, 44.0, Color::TRANSPARENT, t.on_surface, |_| {
-            Spotify::next()
-        }),
-        ui::icon_button("media:loop", loop_icon, 40.0, Color::TRANSPARENT, loop_color, |_| Spotify::cycle_loop()),
-    ])
-    .gap(12.0)
-    .align(Center);
+    let mut buttons: Vec<Box<dyn Widget>> = Vec::new();
+    if spotify.can_shuffle {
+        buttons.push(Box::new(ui::icon_button("media:shuffle", icons::SHUFFLE, 40.0, Color::TRANSPARENT, shuffle_color, |_| {
+            NowPlaying::toggle_shuffle()
+        })));
+    }
+    buttons.push(Box::new(ui::icon_button("media:prev", icons::SKIP_PREVIOUS, 44.0, Color::TRANSPARENT, t.on_surface, |_| {
+        NowPlaying::previous()
+    })));
+    buttons.push(Box::new(play_button));
+    buttons.push(Box::new(ui::icon_button("media:next", icons::SKIP_NEXT, 44.0, Color::TRANSPARENT, t.on_surface, |_| {
+        NowPlaying::next()
+    })));
+    if spotify.can_loop {
+        buttons.push(Box::new(ui::icon_button("media:loop", loop_icon, 40.0, Color::TRANSPARENT, loop_color, |_| NowPlaying::cycle_loop())));
+    }
+    let controls = Row::new(buttons).gap(12.0).align(Center);
 
     let body = Column::new(children![
         top,
