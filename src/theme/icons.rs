@@ -15,6 +15,7 @@ pub const BEDTIME: char = '\u{f159}';
 pub const MODE_NIGHT: char = '\u{f036}';
 pub const DARK_MODE: char = '\u{e51c}';
 pub const LIGHT_MODE: char = '\u{e518}';
+pub const BRIGHTNESS: char = '\u{e3ab}';
 pub const NOTIFICATIONS: char = '\u{e7f5}';
 pub const NOTIFICATIONS_OFF: char = '\u{e7f6}';
 pub const NOTIFICATIONS_ACTIVE: char = '\u{e7f7}';
@@ -164,6 +165,16 @@ pub const PERSON: char = '\u{f0d3}';
 pub const ADD_A_PHOTO: char = '\u{e439}';
 pub const HIDE_IMAGE: char = '\u{f022}';
 pub const BADGE: char = '\u{ea67}';
+
+/// The speaker icon for the output's level.
+pub fn volume(muted: bool, volume: u8) -> char {
+    match volume {
+        _ if muted => VOLUME_OFF,
+        0 => VOLUME_MUTE,
+        1..50 => VOLUME_DOWN,
+        _ => VOLUME_UP,
+    }
+}
 
 /// The icon for the network connection: Wi-Fi bars by signal, a cable, or offline.
 pub fn network(link: amane::Link, strength: u8, wifi_enabled: bool) -> char {

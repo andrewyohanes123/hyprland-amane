@@ -429,6 +429,42 @@ fn glass_slider(width: f32, height: f32, value: f32, t: &Colors, on_change: impl
         .child(Stack::new(children![rest, done, knob]).width(width).height(outer))
 }
 
+/// A volume: a button that mutes, the slider, and the level in percent.
+#[allow(clippy::too_many_arguments)]
+pub fn volume_row(
+    t: &Colors,
+    width: f32,
+    key: &str,
+    codepoint: char,
+    muted: bool,
+    volume: u8,
+    toggle: impl Fn() + 'static,
+    set: impl Fn(f32) + Clone + 'static,
+) -> Row {
+    let (fill, content) = if muted { (t.error_container, t.on_error_container) } else { (t.secondary_container, t.on_secondary_container) };
+    level_row(t, width, icon_button(key, codepoint, LEVEL_ICON, fill, content, move |_| toggle()), volume, set)
+}
+
+/// The size of the icon in front of a [`level_row`].
+pub const LEVEL_ICON: f32 = 40.0;
+
+/// A `LEVEL_ICON` sized widget, a slider, and the level in percent.
+pub fn level_row(t: &Colors, width: f32, leading: Rectangle, percent: u8, set: impl Fn(f32) + Clone + 'static) -> Row {
+    let (gap, label) = (12.0, 48.0);
+    Row::new(children![
+        leading,
+        slider(width - LEVEL_ICON - label - gap * 2.0, 16.0, f32::from(percent) / 100.0, t, set),
+        Rectangle::new()
+            .width(label)
+            .height(20.0)
+            .align_child(amane::End, Center)
+            .child(strong(format!("{percent}%"), 13.0, t.on_surface_variant)),
+    ])
+    .gap(gap)
+    .align(Center)
+    .width(width)
+}
+
 /// A progress bar without input, for battery, disk and the media position.
 pub fn progress(width: f32, height: f32, value: f32, fill: Color, track: Color) -> Rectangle {
     let value = value.clamp(0.0, 1.0);

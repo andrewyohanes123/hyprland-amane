@@ -171,7 +171,7 @@ fn window(height: f32) -> LayerWindow {
     LayerWindow::new()
         .width(Full)
         .height(height)
-        .anchor_vertical(Vertical::Top)
+        .align_vertical(Vertical::Top)
         .layer(Layer::Overlay)
         .space(Zone::Ignore)
         .keyboard(Keyboard::None)

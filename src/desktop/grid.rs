@@ -68,6 +68,57 @@ fn fits(tile: &TileConfig, columns: u32, rows: u32) -> bool {
     tile.column + width <= columns && tile.row + height <= rows
 }
 
+/// Where `tile` fits closest to where it is, on cells that `free` allows; ties go to
+/// the first cell in reading order.
+fn nearest_free(tile: TileConfig, columns: u32, rows: u32, free: impl Fn(&TileConfig) -> bool) -> Option<TileConfig> {
+    let mut nearest: Option<(u64, TileConfig)> = None;
+    for row in 0..rows {
+        for column in 0..columns {
+            let candidate = TileConfig { column, row, ..tile };
+            if !fits(&candidate, columns, rows) || !free(&candidate) {
+                continue;
+            }
+            let dx = i64::from(column) - i64::from(tile.column);
+            let dy = i64::from(row) - i64::from(tile.row);
+            let distance = (dx * dx + dy * dy) as u64;
+            if nearest.is_none_or(|(best, _)| distance < best) {
+                nearest = Some((distance, candidate));
+            }
+        }
+    }
+    nearest.map(|(_, tile)| tile)
+}
+
+/// Whether every tile is inside the grid and on cells of its own.
+pub fn is_settled(tiles: &[TileConfig], columns: u32, rows: u32) -> bool {
+    tiles.iter().enumerate().all(|(index, tile)| fits(tile, columns, rows) && tiles[index + 1..].iter().all(|other| !overlaps(tile, other)))
+}
+
+/// A layout from another screen, made to fit this grid: tiles that fit stay, the rest
+/// go to the nearest free cell, smaller if they have to. A tile that fits nowhere is
+/// left out.
+pub fn refit(tiles: &[TileConfig], columns: u32, rows: u32) -> Vec<TileConfig> {
+    let mut slots: Vec<Option<TileConfig>> = vec![None; tiles.len()];
+    for (index, tile) in tiles.iter().enumerate() {
+        if fits(tile, columns, rows) && slots.iter().flatten().all(|other| !overlaps(tile, other)) {
+            slots[index] = Some(*tile);
+        }
+    }
+    for (index, tile) in tiles.iter().enumerate() {
+        if slots[index].is_some() {
+            continue;
+        }
+        let smaller = TileSize::ALL.into_iter().rev().filter(|size| {
+            let ((width, height), (most_width, most_height)) = (size.cells(), tile.size.cells());
+            width <= most_width && height <= most_height
+        });
+        slots[index] = smaller
+            .into_iter()
+            .find_map(|size| nearest_free(TileConfig { size, ..*tile }, columns, rows, |candidate| slots.iter().flatten().all(|other| !overlaps(candidate, other))));
+    }
+    slots.into_iter().flatten().collect()
+}
+
 /// Keeps every tile inside the grid and moves tiles off `fixed` (the one just moved or
 /// resized). Tiles it doesn't land on never move; each tile it does land on goes to the
 /// free cell nearest to where it was, biggest first, so nothing is pushed onto a third
@@ -107,25 +158,9 @@ pub fn resolve(tiles: &mut [TileConfig], fixed: usize, columns: u32, rows: u32) 
     });
 
     for index in displaced {
-        let original = tiles[index];
-        let mut nearest: Option<(u64, TileConfig)> = None;
-        for row in 0..rows {
-            for column in 0..columns {
-                let candidate = TileConfig { column, row, ..original };
-                if !fits(&candidate, columns, rows) || placed.iter().any(|other| overlaps(&candidate, &tiles[*other])) {
-                    continue;
-                }
-                let dx = i64::from(column) - i64::from(original.column);
-                let dy = i64::from(row) - i64::from(original.row);
-                let distance = (dx * dx + dy * dy) as u64;
-                // ties go to the first cell in reading order
-                if nearest.is_none_or(|(best, _)| distance < best) {
-                    nearest = Some((distance, candidate));
-                }
-            }
-        }
+        let nearest = nearest_free(tiles[index], columns, rows, |candidate| placed.iter().all(|other| !overlaps(candidate, &tiles[*other])));
         // a full grid leaves the tile where it was rather than losing it
-        if let Some((_, tile)) = nearest {
+        if let Some(tile) = nearest {
             tiles[index] = tile;
         }
         placed.push(index);
@@ -226,6 +261,40 @@ mod tests {
         assert_eq!(tiles[2], before[2]);
         // the first takes the nearest free spot: just below where it was
         assert_eq!((tiles[0].column, tiles[0].row), (0, 2));
+    }
+
+    #[test]
+    fn refit_keeps_a_layout_that_fits() {
+        assert_eq!(refit(&defaults(), 22, 11), defaults());
+    }
+
+    #[test]
+    fn refit_moves_and_shrinks_for_a_smaller_grid() {
+        let tiles = vec![
+            TileConfig { kind: TileKind::Cpu, size: TileSize::Large, column: 0, row: 0 },
+            TileConfig { kind: TileKind::Memory, size: TileSize::Wide, column: 10, row: 5 },
+            TileConfig { kind: TileKind::Disk, size: TileSize::Medium, column: 18, row: 0 },
+        ];
+        let refitted = refit(&tiles, 6, 4);
+        assert!(is_settled(&refitted, 6, 4), "{refitted:?}");
+        // the one that fits stays, the others keep their order
+        assert_eq!(refitted[0], tiles[0]);
+        assert_eq!(refitted.iter().map(|tile| tile.kind).collect::<Vec<_>>(), [TileKind::Cpu, TileKind::Memory, TileKind::Disk]);
+        // no room left for a wide one
+        assert_eq!(refitted[1].size, TileSize::Medium);
+    }
+
+    #[test]
+    fn refit_leaves_out_what_fits_nowhere() {
+        assert_eq!(refit(&defaults(), 2, 2).len(), 1);
+    }
+
+    #[test]
+    fn settled_layouts_stay_inside_and_apart() {
+        assert!(is_settled(&defaults(), 4, 6));
+        assert!(!is_settled(&defaults(), 4, 5));
+        let twice = [defaults()[0], defaults()[0]];
+        assert!(!is_settled(&twice, 10, 10));
     }
 
     #[test]

@@ -29,7 +29,7 @@ pub fn card(t: &Colors) -> Rectangle {
 
     body.push(Box::new(ui::section("Output", t)));
     let output_icon = if muted { icons::VOLUME_OFF } else { icons::VOLUME_UP };
-    body.push(Box::new(volume_row(t, "sound:out", output_icon, muted, volume, Audio::toggle_mute, |value| {
+    body.push(Box::new(ui::volume_row(t, INNER, "sound:out", output_icon, muted, volume, Audio::toggle_mute, |value| {
         Audio::set_volume((value * 100.0).round() as u8)
     })));
     for device in &devices.outputs {
@@ -38,7 +38,7 @@ pub fn card(t: &Colors) -> Rectangle {
 
     body.push(Box::new(ui::section("Input", t)));
     let input_icon = if mic_muted { icons::MIC_OFF } else { icons::MIC };
-    body.push(Box::new(volume_row(t, "sound:in", input_icon, mic_muted, mic, Audio::toggle_microphone_mute, |value| {
+    body.push(Box::new(ui::volume_row(t, INNER, "sound:in", input_icon, mic_muted, mic, Audio::toggle_microphone_mute, |value| {
         Audio::set_microphone_volume((value * 100.0).round() as u8)
     })));
     for device in &devices.inputs {
@@ -56,8 +56,9 @@ pub fn card(t: &Colors) -> Rectangle {
             };
             body.push(Box::new(ui::text(label, 13.0, t.on_surface_variant).elide()));
             let icon = if stream.muted { icons::VOLUME_OFF } else { icons::GRAPHIC_EQ };
-            body.push(Box::new(volume_row(
+            body.push(Box::new(ui::volume_row(
                 t,
+                INNER,
                 &format!("sound:stream:{index}"),
                 icon,
                 stream.muted,
@@ -76,31 +77,6 @@ pub fn card(t: &Colors) -> Rectangle {
     } else {
         ui::card(t, WIDTH, column)
     }
-}
-
-fn volume_row(
-    t: &Colors,
-    key: &str,
-    icon: char,
-    muted: bool,
-    volume: u8,
-    toggle: impl Fn() + 'static,
-    set: impl Fn(f32) + Clone + 'static,
-) -> Row {
-    let (fill, content) = if muted { (t.error_container, t.on_error_container) } else { (t.secondary_container, t.on_secondary_container) };
-    let slider_width = INNER - 40.0 - 48.0 - 24.0;
-    Row::new(children![
-        ui::icon_button(key, icon, 40.0, fill, content, move |_| toggle()),
-        ui::slider(slider_width, 16.0, f32::from(volume) / 100.0, t, set),
-        Rectangle::new()
-            .width(48.0)
-            .height(20.0)
-            .align_child(amane::End, Center)
-            .child(ui::strong(format!("{volume}%"), 13.0, t.on_surface_variant)),
-    ])
-    .gap(12.0)
-    .align(Center)
-    .width(INNER)
 }
 
 fn device_row(t: &Colors, device: &Device, output: bool) -> Rectangle {

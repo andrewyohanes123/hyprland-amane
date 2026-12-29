@@ -1,3 +1,4 @@
+mod cached;
 mod lines;
 
 use swash::FontRef;
@@ -9,6 +10,7 @@ use super::Widget;
 
 use lines::Rules;
 
+/// one or more lines of text
 pub struct Text {
     content: String,
     size: f32,
@@ -22,6 +24,7 @@ pub struct Text {
 }
 
 impl Text {
+    /// takes anything that turns into a `String`, so `format!` works too
     pub fn new(content: impl Into<String>) -> Self {
         Self {
             content: content.into(),
@@ -34,59 +37,72 @@ impl Text {
         }
     }
 
+    /// how big the letters are, 16 by default
     pub fn size(mut self, size: f32) -> Self {
         self.size = size;
 
         self
     }
 
+    /// the color of the letters, black by default
     pub fn color(mut self, color: Color) -> Self {
         self.color = color;
 
         self
     }
 
+    /// the font family for this text only, `App::font` sets it for all
     pub fn font(mut self, family: &str) -> Self {
         self.font = Some(String::from(family));
 
         self
     }
 
+    /// how thick the letters are, `Weight::Regular` by default
     pub fn weight(mut self, weight: impl Into<Weight>) -> Self {
         self.weight = weight.into();
 
         self
     }
 
+    /// breaks long text into more lines
+    ///
+    /// its width becomes `Parent`, so give it a parent with a set width
     pub fn wrap(mut self) -> Self {
         self.rules.wrap = true;
 
         self
     }
 
+    /// cuts off text that doesn't fit and ends it with `"…"`
+    ///
+    /// its width becomes `Parent`, so give it a parent with a set width
     pub fn elide(mut self) -> Self {
         self.rules.elide = true;
 
         self
     }
 
+    /// the most lines `wrap` may use
     pub fn max_lines(mut self, count: usize) -> Self {
         self.rules.max_lines = Some(count);
 
         self
     }
 
+    /// measures the letters' own shapes, without the empty room around them, so icons from an
+    /// icon font sit in the center
     pub fn tight(mut self) -> Self {
         self.tight = true;
 
         self
     }
 
-    // how tall it is once laid out in this width, for wrapped text whose height depends on it
+    /// how tall it is once laid out in this width, for wrapped text whose height depends on it
     pub fn height_in(&self, width: f32) -> f32 {
         let font = self.face();
 
-        let arranged = lines::arrange(&self.content, font, self.size, width, self.rules);
+        let arranged = cached::split_into_lines(&self.content, font, self.size, width, self.rules);
 
         lines::stack_height(font, self.size, arranged.len())
     }
@@ -104,12 +120,12 @@ impl Widget for Text {
         }
 
         if self.tight {
-            let (left, right) = lines::ink(&self.content, self.face(), self.size);
+            let (left, right) = cached::find_ink(&self.content, self.face(), self.size);
 
             return Size::Fixed(right - left);
         }
 
-        Size::Fixed(lines::measure(&self.content, self.face(), self.size))
+        Size::Fixed(cached::measure(&self.content, self.face(), self.size))
     }
 
     fn height(&self) -> Size {
@@ -131,14 +147,15 @@ impl Widget for Text {
 
         // the ink starts at the area's left edge, not the pen
         let area = if self.tight {
-            let (left, _) = lines::ink(&self.content, font, self.size);
+            let (left, _) = cached::find_ink(&self.content, font, self.size);
 
             Area::new(area.x - left, area.y, area.width, area.height)
         } else {
             area
         };
 
-        let arranged = lines::arrange(&self.content, font, self.size, area.width, self.rules);
+        let arranged =
+            cached::split_into_lines(&self.content, font, self.size, area.width, self.rules);
 
         let line_height = lines::height(font, self.size);
         let spacing = lines::spacing(font, self.size);

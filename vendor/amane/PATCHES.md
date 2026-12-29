@@ -1,24 +1,15 @@
 # Local patches to amane
 
-This is amane at upstream commit `544cbfc23af37f84ac237cd9bec53173981772b3`
-(<https://github.com/MystiaFin/amane>, MIT, see `LICENSE`), with the changes
-below. Upstream is on hiatus and isn't taking pull requests, so the shell builds
-against this copy through `[patch]` in the top-level `Cargo.toml`. Only
+This is amane at upstream commit `03669cbb0c6fbe7960c5d62582742cda0ce82176`
+(0.1.3, 2026-12-28; <https://github.com/MystiaFin/amane>, MIT, see `LICENSE`),
+with the changes below. Upstream doesn't have them, so the shell builds against
+this copy through `[patch]` in the top-level `Cargo.toml`. Only
 `Cargo.toml` (without its `[workspace]` section), `src/` and `LICENSE` were
 copied. Every changed spot is marked `hyprland-shell patch`.
 
-## 1. Lock screens open before `locked` (`src/wayland/lock.rs`)
+## 1. Dropped: lock screens open before `locked`
 
-amane created the lock surfaces only once the compositor answered `locked`.
-Hyprland does it the other way round: it waits for a lock frame on every
-monitor before sending `locked` ("Sending locked after a 5 second timeout. This
-happens when we failed to render a lock frame from the client for every
-output."). Each side waited for the other, so locking showed Hyprland's
-"the lock app died" screen for about 5 seconds.
-
-Now `start_lock_if_asked` opens a lock surface on every monitor right after
-asking for the lock, which is also what the ext-session-lock protocol expects.
-`locked()` still calls `open_lock`, which skips monitors that already have one.
+Upstream does this itself since 0.1.3. The other patches keep their numbers.
 
 ## 2. No redraw for a configure that keeps the size (`src/wayland/surface.rs`)
 
@@ -119,3 +110,9 @@ dark mode:
 - `thick` `dark_range` is (0.02, 0.30), was (0.09, 0.44);
 - frosted dark glass goes to 0.06–0.10, was 0.13–0.18;
 - clearer-than-preset dark glass thins its veil half as much as light glass.
+
+## 8. Brightness reads back as it was set (`src/services/brightness.rs`)
+
+Setting a level and reading it both rounded down, so 55 % read back as 54 % and a
+slider jumped back a step. Both now round to the nearest step, and a coarse
+backlight's lowest level is still never 0.

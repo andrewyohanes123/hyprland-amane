@@ -1,5 +1,5 @@
 //! Notification toasts (top right of the focused monitor) and the notification
-//! center sidebar with quick toggles and the color-scheme switcher.
+//! center sidebar with quick toggles, volume and brightness, and the color-scheme switcher.
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
@@ -7,7 +7,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::SystemTime;
 
 use amane::{
-    Bluetooth, Button, Center, Color, Column, Full, Horizontal, Image, InputArea, Layer, LayerWindow, Margin,
+    Audio, Bluetooth, Brightness, Button, Center, Color, Column, Full, Horizontal, Image, InputArea, Layer, LayerWindow, Margin,
     Monitor, Network, Notification, Notifications, Parent, Rectangle, Row, ScrollArea, Service,
     Shadow, Text, Urgency, Vertical, Widget, Zone, children,
 };
@@ -80,8 +80,8 @@ pub fn toasts(monitor: &Monitor) -> LayerWindow {
     LayerWindow::new()
         .width(TOAST_WIDTH + 24.0)
         .height(height + 24.0)
-        .anchor_vertical(Vertical::Top)
-        .anchor_horizontal(Horizontal::Right)
+        .align_vertical(Vertical::Top)
+        .align_horizontal(Horizontal::Right)
         .margin(Margin { top: 0, right: 0, bottom: 0, left: 0 })
         .layer(Layer::Overlay)
         .space(Zone::Respect)
@@ -259,12 +259,13 @@ fn card(t: &Colors, notification: &Notification, width: f32, toast: bool, now: S
         .border(1.0, alpha(t.outline_variant, 0.6))
 }
 
-/// The notification center: quick toggles, the color scheme, and every notification.
+/// The notification center: quick toggles, volume and brightness, the color scheme, and every notification.
 pub fn center(t: &Colors, height: f32) -> Rectangle {
     let inner = CENTER_WIDTH - ui::CARD_PADDING * 2.0;
 
     let mut body: Vec<Box<dyn Widget>> = Vec::new();
     body.push(Box::new(quick_toggles(t, inner)));
+    body.push(Box::new(levels(t, inner)));
     body.push(Box::new(crate::ui::schemes::picker(t, inner)));
 
     let notifications = Notifications::read();
@@ -353,6 +354,42 @@ pub fn center(t: &Colors, height: f32) -> Rectangle {
         .padding(ui::CARD_PADDING)
         .on_click(|_| {})
         .child(Column::new(body).gap(16.0).width(inner).height(Parent))
+}
+
+/// The output's volume and, on a screen with a backlight, its brightness.
+fn levels(t: &Colors, inner: f32) -> Column {
+    let audio = Audio::read();
+    let (volume, muted) = (audio.volume(), audio.muted());
+    drop(audio);
+
+    let mut rows: Vec<Box<dyn Widget>> = vec![Box::new(ui::volume_row(
+        t,
+        inner,
+        "notif:volume",
+        icons::volume(muted, volume),
+        muted,
+        volume,
+        Audio::toggle_mute,
+        |value| Audio::set_volume((value * 100.0).round() as u8),
+    ))];
+
+    let brightness = Brightness::read();
+    let backlight = brightness.present().then(|| brightness.percent());
+    drop(brightness);
+
+    if let Some(percent) = backlight {
+        let icon = Rectangle::new()
+            .width(ui::LEVEL_ICON)
+            .height(ui::LEVEL_ICON)
+            .radius(Full)
+            .fill(t.secondary_container)
+            .align_child(Center, Center)
+            .child(ui::icon(icons::BRIGHTNESS, 22.0, t.on_secondary_container));
+        // amane keeps it at 1 % or more, so the screen never goes black
+        rows.push(Box::new(ui::level_row(t, inner, icon, percent, |value| Brightness::set((value * 100.0).round() as u8))));
+    }
+
+    Column::new(rows).gap(8.0)
 }
 
 fn quick_toggles(t: &Colors, inner: f32) -> Column {

@@ -152,7 +152,7 @@ fn rail(t: &Colors, page: usize, height: f32) -> Rectangle {
 }
 
 /// A titled card holding a group of settings.
-fn group(t: &Colors, title: &str, width: f32, rows: Vec<Box<dyn Widget>>) -> Rectangle {
+pub fn group(t: &Colors, title: &str, width: f32, rows: Vec<Box<dyn Widget>>) -> Rectangle {
     let inner = width - 40.0;
     let mut children: Vec<Box<dyn Widget>> = vec![Box::new(ui::section(title, t))];
     children.extend(rows);
@@ -683,13 +683,14 @@ fn desktop(t: &Colors, width: f32) -> Column {
             Box::new(setting(
                 t,
                 "Tile layout",
-                "Right-click a tile to resize or remove it, drag it to move it",
+                "Arrange them below, or right-click and drag them on the desktop",
                 inner,
                 Box::new(ui::pill_button("settings:tiles:reset", Some(icons::GRID_VIEW), "Reset layout", 40.0, t.secondary_container, t.on_secondary_container, |_| {
                     Settings::change(|settings| settings.tiles.clear())
                 })),
             )),
         ])) as Box<dyn Widget>,
+        Box::new(crate::desktop::editor::section(t, width)),
         Box::new(group(t, "Tiles", width, tiles)),
     ])
     .gap(16.0)

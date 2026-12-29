@@ -5,7 +5,7 @@ edition = "2024"
 description = "A Material You desktop shell for Hyprland, built on amane"
 
 [dependencies]
-amane = { git = "https://github.com/MystiaFin/amane", rev = "544cbfc23af37f84ac237cd9bec53173981772b3" }
+amane = { git = "https://github.com/MystiaFin/amane", rev = "03669cbb0c6fbe7960c5d62582742cda0ce82176" }
 zbus = { version = "5.19", default-features = false, features = ["blocking-api", "async-io"] }
 material-colors = "0.5"
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }

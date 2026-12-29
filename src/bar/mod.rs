@@ -99,7 +99,7 @@ pub fn view(monitor: &Monitor) -> LayerWindow {
     LayerWindow::new()
         .width(Full)
         .height(m.window)
-        .anchor_vertical(Vertical::Top)
+        .align_vertical(Vertical::Top)
         .layer(Layer::Top)
         .space(Zone::Reserve)
         .namespace("hs-bar")

@@ -17,14 +17,7 @@ impl WaylandState {
             return;
         };
 
-        /*
-         * hyprland-shell patch: lock screens open as soon as the lock is asked for,
-         * not after `locked`. Compositors such as Hyprland wait for a lock frame on
-         * every monitor before they send `locked`, so waiting for it here left the
-         * screen showing "the lock app died" until the compositor gave up after 5 s.
-         * The ext-session-lock protocol asks clients to create them right away.
-         */
-
+        // made with the request, since compositors wait for every lock screen before granting the lock
         let already_open = self.windows.iter().any(|window| {
             matches!(window.role, Role::Lock(_)) && window.output.as_ref() == Some(&output)
         });
@@ -74,8 +67,8 @@ impl WaylandState {
 
         self.session_lock = Some(session_lock);
 
-        // hyprland-shell patch: every monitor gets its lock screen now, see open_lock
         let outputs: Vec<WlOutput> = self.output.outputs().collect();
+
         for output in outputs {
             self.open_lock(output);
         }
@@ -88,6 +81,11 @@ impl WaylandState {
         };
 
         if !Lock::read().unlocked() {
+            return;
+        }
+
+        // unlocking before the lock is granted is a protocol error, so locked() comes back here
+        if !session_lock.is_locked() {
             return;
         }
 
@@ -127,12 +125,16 @@ impl WaylandState {
 }
 
 impl SessionLockHandler for WaylandState {
+    // the screens opened with the request, this adds any monitor that came since
     fn locked(&mut self, _: &Connection, _: &QueueHandle<Self>, _: SessionLock) {
         let outputs: Vec<WlOutput> = self.output.outputs().collect();
 
         for output in outputs {
             self.open_lock(output);
         }
+
+        // an unlock that came while the compositor was still locking
+        self.end_lock_if_unlocked();
     }
 
     // the compositor refused, most likely because another locker already holds the session

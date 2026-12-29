@@ -11,6 +11,7 @@ const LOGIND: &str = "org.freedesktop.login1";
 const SESSION_PATH: &str = "/org/freedesktop/login1/session/auto";
 const SESSION: &str = "org.freedesktop.login1.Session";
 
+/// the screen's backlight, read twice a second
 #[derive(Default)]
 pub struct Brightness {
     // none on a desktop monitor without a backlight
@@ -54,21 +55,26 @@ impl Service for Brightness {
 
         let before = self.percent;
 
-        self.percent = (current * 100 / highest) as u8;
+        self.percent = to_percent(current, highest);
 
         self.percent != before
     }
 }
 
 impl Brightness {
+    /// false when no screen has a backlight, like on most desktops
     pub fn present(&self) -> bool {
         self.path.is_some()
     }
 
+    /// how bright it is, 0 to 100
     pub fn percent(&self) -> u8 {
         self.percent
     }
 
+    /// sets how bright the screen is, 1 to 100
+    ///
+    /// 0 is treated as 1, so the screen never goes black
     /*
      * the backlight file belongs to root, so logind writes it for us;
      * it allows that for whoever sits at the machine, with no password
@@ -90,9 +96,7 @@ fn write_level(percent: u8) {
     let highest = read(&path, "max_brightness");
 
     // never 0, a black screen is hard to undo without seeing it
-    let percent = u64::from(percent.clamp(1, 100));
-
-    let level = (highest * percent / 100) as u32;
+    let level = to_level(percent.clamp(1, 100), highest) as u32;
 
     let arguments = [
         Argument::from("backlight"),
@@ -103,6 +107,19 @@ fn write_level(percent: u8) {
     Bus::system().call(LOGIND, SESSION_PATH, SESSION, "SetBrightness", &arguments);
 
     Brightness::write().update();
+}
+
+/*
+ * hyprland-shell patch: both ways round to the nearest step instead of down,
+ * or a level set to 55 % would read back as 54 %
+ */
+fn to_percent(level: u64, highest: u64) -> u8 {
+    ((level * 100 + highest / 2) / highest) as u8
+}
+
+fn to_level(percent: u8, highest: u64) -> u64 {
+    // a coarse backlight's lowest step is still never 0
+    ((highest * u64::from(percent) + 50) / 100).max(1)
 }
 
 // the first backlight the kernel lists, a laptop usually has exactly one
@@ -118,4 +135,23 @@ fn read(folder: &Path, name: &str) -> u64 {
     let text = fs::read_to_string(folder.join(name)).unwrap_or_default();
 
     text.trim().parse().unwrap_or(0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_set_level_reads_back_the_same() {
+        for highest in [100, 255, 937, 65535] {
+            for percent in 1..=100 {
+                assert_eq!(to_percent(to_level(percent, highest), highest), percent);
+            }
+        }
+    }
+
+    #[test]
+    fn never_goes_black() {
+        assert_eq!(to_level(1, 7), 1);
+    }
 }

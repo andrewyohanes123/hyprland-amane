@@ -178,15 +178,7 @@ fn status(t: &Colors, m: &BarMetrics, monitor: &Monitor, right: f32) -> Rectangl
     drop(bluetooth);
 
     let audio = Audio::read();
-    let codepoint = if audio.muted() {
-        icons::VOLUME_OFF
-    } else if audio.volume() == 0 {
-        icons::VOLUME_MUTE
-    } else if audio.volume() < 50 {
-        icons::VOLUME_DOWN
-    } else {
-        icons::VOLUME_UP
-    };
+    let codepoint = icons::volume(audio.muted(), audio.volume());
     drop(audio);
     let color = if open(&Panel::Sound) { t.on_secondary_container } else { t.on_surface };
     items.push(Item {

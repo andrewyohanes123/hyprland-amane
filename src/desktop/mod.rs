@@ -14,6 +14,7 @@
 //! drag, so the window never resizes while a tile is held: it grows to the whole grid
 //! once, as the tile lifts, and takes the pointer everywhere until the tile lands.
 
+pub mod editor;
 pub mod grid;
 
 use std::cell::RefCell;
@@ -139,6 +140,13 @@ pub fn shows(kind: TileKind) -> bool {
     monitors().iter().any(|monitor| layout(monitor).iter().any(|tile| tile.kind == kind))
 }
 
+/// A medium tile of this kind (small if that's all that fits) in the first free cell.
+fn new_tile(tiles: &[TileConfig], kind: TileKind, columns: u32, rows: u32) -> Option<TileConfig> {
+    [TileSize::Medium, TileSize::Small]
+        .into_iter()
+        .find_map(|size| grid::first_free(tiles, size, columns, rows).map(|(column, row)| TileConfig { kind, size, column, row }))
+}
+
 /// Puts a medium tile of this kind (small if that's all that fits) on every monitor
 /// that doesn't have one yet, in the first free cell.
 pub fn add_tile(kind: TileKind) -> String {
@@ -150,10 +158,7 @@ pub fn add_tile(kind: TileKind) -> String {
             continue;
         }
         let (columns, rows) = capacity(&monitor);
-        let spot = [TileSize::Medium, TileSize::Small]
-            .into_iter()
-            .find_map(|size| grid::first_free(&tiles, size, columns, rows).map(|(column, row)| TileConfig { kind, size, column, row }));
-        match spot {
+        match new_tile(&tiles, kind, columns, rows) {
             Some(tile) => {
                 tiles.push(tile);
                 layouts.insert(monitor, tiles);
@@ -429,8 +434,8 @@ pub fn view(monitor: &Monitor) -> LayerWindow {
     LayerWindow::new()
         .width(window_width)
         .height(window_height)
-        .anchor_vertical(amane::Vertical::Top)
-        .anchor_horizontal(amane::Horizontal::Left)
+        .align_vertical(amane::Vertical::Top)
+        .align_horizontal(amane::Horizontal::Left)
         .layer(layer())
         .space(Zone::Respect)
         .namespace("hs-desktop")
