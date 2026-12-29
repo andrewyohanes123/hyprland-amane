@@ -1,5 +1,6 @@
 use std::path::Path;
 
+use crate::Glass;
 use crate::graphics::{Area, Color, Corners, Renderer};
 
 use super::Command;
@@ -55,6 +56,21 @@ impl Renderer {
             path,
             transform: self.transform,
             amount,
+        });
+    }
+
+    // hyprland-shell patch: bends, blurs and lights what was drawn so far inside the rounded rectangle
+    pub fn glass(&mut self, area: Area, radius: Corners, glass: Glass, opacity: f32) {
+        if area.width <= 0.0 || area.height <= 0.0 || opacity <= 0.0 {
+            return;
+        }
+
+        self.commands.push(Command::Glass {
+            area,
+            radius,
+            transform: self.transform,
+            glass,
+            opacity,
         });
     }
 

@@ -150,6 +150,9 @@ fn card(t: &Colors, notification: &Notification, width: f32, toast: bool, now: S
     let critical = notification.urgency() == Urgency::Critical;
     let (fill, title_color, body_color) = if critical {
         (t.error_container, t.on_error_container, t.on_error_container)
+    } else if toast && t.look.glass() {
+        // the toast's own glass is its surface
+        (amane::Color::TRANSPARENT, t.on_surface, t.on_surface_variant)
     } else if toast {
         (t.surface_container_high, t.on_surface, t.on_surface_variant)
     } else {
@@ -245,12 +248,15 @@ fn card(t: &Colors, notification: &Notification, width: f32, toast: bool, now: S
         })
         .child(content);
 
-    if toast {
-        rect.shadow(Shadow::drop(t.shadow).blur(16.0).offset(0.0, 4.0).opacity(0.35))
-            .border(1.0, alpha(t.outline_variant, 0.6))
-    } else {
-        rect
+    if !toast {
+        return rect;
     }
+    if t.look.glass() {
+        // the toasts' window leaves 12 px around them for a shadow
+        return rect.glass(ui::glass::material(t, ui::glass::Kind::Panel).shadow_shape(8.0, 3.0));
+    }
+    rect.shadow(Shadow::drop(t.shadow).blur(16.0).offset(0.0, 4.0).opacity(0.35))
+        .border(1.0, alpha(t.outline_variant, 0.6))
 }
 
 /// The notification center: quick toggles, the color scheme, and every notification.
@@ -338,13 +344,12 @@ pub fn center(t: &Colors, height: f32) -> Rectangle {
 
     body.push(Box::new(ScrollArea::new("notif:list", Column::new(list).gap(8.0).width(inner)).width(inner).height(Parent)));
 
-    Rectangle::new()
-        .width(CENTER_WIDTH)
-        .height(height)
-        .radius(ui::CARD_RADIUS)
-        .fill(t.surface_container_low)
-        .border(1.0, alpha(t.outline_variant, 0.5))
-        .shadow(Shadow::drop(t.shadow).blur(24.0).offset(0.0, 6.0).opacity(0.35))
+    let rect = Rectangle::new().width(CENTER_WIDTH).height(height).radius(ui::CARD_RADIUS);
+    ui::glass::surface(rect, t, ui::glass::Kind::Panel, |rect| {
+        rect.fill(t.surface_container_low)
+            .border(1.0, alpha(t.outline_variant, 0.5))
+            .shadow(Shadow::drop(t.shadow).blur(24.0).offset(0.0, 6.0).opacity(0.35))
+    })
         .padding(ui::CARD_PADDING)
         .on_click(|_| {})
         .child(Column::new(body).gap(16.0).width(inner).height(Parent))

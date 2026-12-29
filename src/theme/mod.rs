@@ -3,6 +3,9 @@
 //! The seed is either the wallpaper's accent (through amane's `Palette`, which re-reads
 //! the image when it changes) or a preset color. Every view reads `Theme`, so a new
 //! scheme recolors every window at once.
+//!
+//! In the glass style the surfaces, text and outlines turn neutral, black on light
+//! glass and white on dark, and only the accents keep the scheme's colors.
 
 pub mod icons;
 
@@ -16,7 +19,7 @@ use material_colors::dynamic_color::Variant;
 use material_colors::scheme::Scheme;
 use material_colors::theme::ThemeBuilder;
 
-use crate::settings::{SchemeVariant, Settings, ThemeSource};
+use crate::settings::{SchemeVariant, Settings, Style, ThemeSource};
 
 pub const ICON_FONT: &str = "Material Symbols Rounded";
 pub const TEXT_FONT: &str = "Rubik";
@@ -71,10 +74,27 @@ pub struct Colors {
     pub inverse_on_surface: Color,
     pub shadow: Color,
     pub scrim: Color,
+    /// How surfaces are drawn with these colors.
+    pub look: Look,
+}
+
+/// The style the colors were made for, and what glass needs to match them.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Look {
+    pub style: Style,
+    pub dark: bool,
+    /// Glass from clear (0) over its designed look (0.35) to frosted (1).
+    pub strength: f32,
+}
+
+impl Look {
+    pub fn glass(&self) -> bool {
+        self.style == Style::Glass
+    }
 }
 
 impl Colors {
-    fn from_scheme(scheme: &Scheme) -> Self {
+    fn from_scheme(scheme: &Scheme, dark: bool) -> Self {
         Self {
             primary: color(scheme.primary),
             on_primary: color(scheme.on_primary),
@@ -108,7 +128,36 @@ impl Colors {
             inverse_on_surface: color(scheme.inverse_on_surface),
             shadow: color(scheme.shadow),
             scrim: color(scheme.scrim),
+            look: Look { style: Style::Material, dark, strength: 1.0 },
         }
+    }
+
+    /*
+     * neutral glass: surfaces become faint platters of black on light glass and
+     * white on dark (the glass itself draws the panel), text near black or near
+     * white, outlines thin separators; accents keep the scheme's colors
+     */
+    fn glass(mut self, strength: f32) -> Self {
+        let dark = self.look.dark;
+        let ink = if dark { Color::WHITE } else { Color::BLACK };
+        let tone = |light: f32, dark_amount: f32| alpha(ink, if dark { dark_amount } else { light });
+
+        self.surface = tone(0.03, 0.05);
+        self.surface_dim = tone(0.03, 0.05);
+        self.surface_bright = tone(0.03, 0.05);
+        self.surface_container_lowest = tone(0.03, 0.05);
+        self.surface_container_low = tone(0.05, 0.07);
+        self.surface_container = tone(0.07, 0.10);
+        self.surface_container_high = tone(0.09, 0.12);
+        self.surface_container_highest = tone(0.11, 0.14);
+
+        self.on_surface = if dark { Color::rgb(252, 252, 252) } else { Color::rgb(10, 10, 10) };
+        self.on_surface_variant = tone(0.58, 0.68);
+        self.outline = tone(0.30, 0.36);
+        self.outline_variant = tone(0.10, 0.14);
+
+        self.look = Look { style: Style::Glass, dark, strength: strength.clamp(0.0, 1.0) };
+        self
     }
 
     /// The Material "state layer": `base` with `content` laid over it at `amount` opacity.
@@ -177,10 +226,15 @@ pub fn generate(seed: u32, scheme: SchemeVariant, dark: bool) -> Colors {
         .build();
 
     if dark {
-        Colors::from_scheme(&theme.schemes.dark)
+        Colors::from_scheme(&theme.schemes.dark, true)
     } else {
-        Colors::from_scheme(&theme.schemes.light)
+        Colors::from_scheme(&theme.schemes.light, false)
     }
+}
+
+/// The glass strength for the transparency setting (0.4 to 1): the most see-through is clear glass.
+pub fn glass_strength(opacity: f32) -> f32 {
+    ((opacity - 0.4) / 0.6).clamp(0.0, 1.0)
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -188,6 +242,7 @@ struct Key {
     seed: u32,
     variant: SchemeVariant,
     dark: bool,
+    style: Style,
     /// Whole percent, so keys compare exactly.
     opacity: u8,
 }
@@ -199,9 +254,16 @@ pub struct Theme {
 
 impl Theme {
     fn current_key() -> Key {
-        let (source, scheme, dark, opacity, has_wallpaper) = {
+        let (source, scheme, dark, style, opacity, has_wallpaper) = {
             let settings = Settings::read();
-            (settings.theme_source, settings.variant, settings.dark, settings.opacity, settings.wallpaper.path.is_some())
+            (
+                settings.theme_source,
+                settings.variant,
+                settings.dark,
+                settings.style,
+                settings.opacity,
+                settings.wallpaper.path.is_some(),
+            )
         };
 
         let seed = match source {
@@ -210,11 +272,16 @@ impl Theme {
             ThemeSource::Wallpaper => FALLBACK_SEED,
         };
 
-        Key { seed, variant: scheme, dark, opacity: (opacity * 100.0).round() as u8 }
+        Key { seed, variant: scheme, dark, style, opacity: (opacity * 100.0).round() as u8 }
     }
 
     fn from_key(key: Key) -> Self {
-        let colors = generate(key.seed, key.variant, key.dark).with_opacity(f32::from(key.opacity) / 100.0);
+        let opacity = f32::from(key.opacity) / 100.0;
+        let colors = generate(key.seed, key.variant, key.dark);
+        let colors = match key.style {
+            Style::Material => colors.with_opacity(opacity),
+            Style::Glass => colors.glass(glass_strength(opacity)),
+        };
         Self { c: colors, key }
     }
 
@@ -368,6 +435,49 @@ mod tests {
         assert_eq!(c.primary.alpha(), 255);
         // a hover tint keeps the surface see-through
         assert_eq!(Colors::layer(c.surface, c.on_surface, 0.08).alpha(), 128);
+    }
+
+    // straight color `top` laid over an opaque `bottom`
+    fn over(top: Color, bottom: Color) -> Color {
+        Color::blend(bottom, Color::rgb(top.red(), top.green(), top.blue()), f32::from(top.alpha()) / 255.0)
+    }
+
+    /// The glass face over a backdrop of `gray`, as glass.wgsl veils it at the designed strength.
+    fn glass_body(dark: bool, gray: f32) -> Color {
+        let (veil_gray, veil) = if dark { (0.03, 0.66) } else { (1.0, 0.62) };
+        let value = ((veil_gray * veil + gray * (1.0 - veil)) * 255.0).round() as u8;
+        Color::rgb(value, value, value)
+    }
+
+    #[test]
+    fn glass_text_stays_readable_on_light_and_dark_glass() {
+        for dark in [false, true] {
+            let c = generate(0x6750a4, SchemeVariant::Vibrant, dark).glass(0.35);
+            assert!(c.look.glass() && c.look.dark == dark);
+            // over a mid-gray backdrop, on the glass and on its strongest platter
+            for body in [glass_body(dark, 0.5), over(c.surface_container_highest, glass_body(dark, 0.5))] {
+                assert!(contrast(c.on_surface, body) >= 4.5, "{dark} primary");
+                assert!(contrast(over(c.on_surface_variant, body), body) >= 3.0, "{dark} secondary");
+            }
+            // and over the darkest or brightest backdrop the glass faces
+            let worst = glass_body(dark, if dark { 1.0 } else { 0.0 });
+            assert!(contrast(c.on_surface, worst) >= 3.0, "{dark} worst");
+        }
+    }
+
+    #[test]
+    fn glass_keeps_accents_and_neutralizes_surfaces() {
+        let material = generate(0x0061a4, SchemeVariant::TonalSpot, true);
+        let glass = material.glass(0.5);
+        assert_eq!(glass.primary, material.primary);
+        assert_eq!(glass.secondary_container, material.secondary_container);
+        // white platters on dark glass, faint enough to see the glass through
+        assert_eq!((glass.surface_container.red(), glass.surface_container.green()), (255, 255));
+        assert!(glass.surface_container.alpha() < 40);
+        assert!(glass.surface_container_low.alpha() < glass.surface_container_highest.alpha());
+        assert_eq!(glass.look.strength, 0.5);
+        assert_eq!(glass_strength(0.4), 0.0);
+        assert_eq!(glass_strength(1.0), 1.0);
     }
 
     #[test]

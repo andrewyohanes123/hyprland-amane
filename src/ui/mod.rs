@@ -1,10 +1,11 @@
-//! Material 3 building blocks shared by every window: icons, buttons, sliders,
-//! switches, chips, cards and list rows.
+//! Building blocks shared by every window: icons, buttons, sliders, switches,
+//! chips, cards and list rows, in liquid glass or Material 3 (see [`glass`]).
 //!
 //! amane rebuilds widgets every frame, so these are plain functions that return
 //! widgets. Hover state lives in [`hover`], a static only touched on the drawing
 //! thread: a hover handler redraws just the window it happened in.
 
+pub mod glass;
 pub mod hover;
 pub mod schemes;
 
@@ -97,7 +98,28 @@ pub fn state_layer(fill: Color, content: Color, amount: f32) -> Color {
     if fill.alpha() == 0 {
         return alpha(content, amount);
     }
+    // a faint platter on glass: the layer thickens it instead of vanishing into it
+    if fill.alpha() < 128 {
+        return over(alpha(content, amount), fill);
+    }
     Colors::layer(fill, content, amount)
+}
+
+/// `top` laid over `bottom`, both see-through.
+fn over(top: Color, bottom: Color) -> Color {
+    let top_a = f32::from(top.alpha()) / 255.0;
+    let bottom_a = f32::from(bottom.alpha()) / 255.0 * (1.0 - top_a);
+    let total = top_a + bottom_a;
+    if total <= 0.0 {
+        return Color::TRANSPARENT;
+    }
+    let channel = |top: u8, bottom: u8| ((f32::from(top) * top_a + f32::from(bottom) * bottom_a) / total).round() as u8;
+    Color::rgba(
+        channel(top.red(), bottom.red()),
+        channel(top.green(), bottom.green()),
+        channel(top.blue(), bottom.blue()),
+        (total * 255.0).round() as u8,
+    )
 }
 
 /// A round icon button, the most common control in the shell.
@@ -158,6 +180,8 @@ pub fn chip(
 ) -> Rectangle {
     let (fill, content) = if selected {
         (t.secondary_container, t.on_secondary_container)
+    } else if t.look.glass() {
+        (t.surface_container_high, t.on_surface)
     } else {
         (Color::TRANSPARENT, t.on_surface_variant)
     };
@@ -177,7 +201,7 @@ pub fn chip(
         .align_child(Center, Center)
         .on_click(on_click)
         .child(row);
-    let rect = if selected { rect } else { rect.border(1.0, t.outline_variant) };
+    let rect = if selected || t.look.glass() { rect } else { rect.border(1.0, t.outline_variant) };
     interactive(rect, key, fill, content)
 }
 
@@ -198,6 +222,8 @@ pub fn segmented(
         let chosen = index == selected;
         let (fill, content) = if chosen {
             (t.secondary_container, t.on_secondary_container)
+        } else if t.look.glass() {
+            (t.surface_container_high, t.on_surface)
         } else {
             (Color::TRANSPARENT, t.on_surface)
         };
@@ -213,9 +239,11 @@ pub fn segmented(
         let mut rect = Rectangle::new()
             .width(segment)
             .height(40.0)
-            .border(1.0, t.outline)
             .align_child(Center, Center)
             .child(Row::new(inner).gap(6.0).align(Center));
+        if !t.look.glass() {
+            rect = rect.border(1.0, t.outline);
+        }
 
         if index == 0 {
             rect = rect.radius_top_left(20.0).radius_bottom_left(20.0);
@@ -232,8 +260,12 @@ pub fn segmented(
     Row::new(parts)
 }
 
-/// A Material 3 switch, 52 by 32.
+/// A switch, 52 by 32: a glass lens sliding along a capsule, or Material 3's switch.
 pub fn switch(key: &str, on: bool, t: &Colors, on_toggle: impl Fn(bool) + 'static) -> Rectangle {
+    if t.look.glass() {
+        return glass_switch(key, on, t, on_toggle);
+    }
+
     let (track, border, thumb, thumb_size) = if on {
         (t.primary, t.primary, t.on_primary, 24.0)
     } else {
@@ -263,7 +295,36 @@ pub fn switch(key: &str, on: bool, t: &Colors, on_toggle: impl Fn(bool) + 'stati
         .child(Stack::new(children![knob]).width(52.0).height(32.0))
 }
 
-/// A thick Material 3 slider. `value` and the reported value are 0 to 1.
+/// The glass switch: the track shows the accent when on, and the thumb is a clear
+/// lens that bends it, growing a little under the pointer.
+fn glass_switch(key: &str, on: bool, t: &Colors, on_toggle: impl Fn(bool) + 'static) -> Rectangle {
+    let track = if on { t.primary } else { t.surface_container_highest };
+    let grow = if hover::is(key) { 2.0 } else { 0.0 };
+
+    let (width, height) = (30.0 + grow * 2.0, 26.0 + grow);
+    let x = if on { 52.0 - 3.0 - 30.0 } else { 3.0 } - grow;
+    let y = 3.0 - grow / 2.0;
+
+    let knob = Rectangle::new()
+        .width(width)
+        .height(height)
+        .radius(Full)
+        .glass(glass::material(t, glass::Kind::Knob))
+        .translate(x, y);
+
+    Rectangle::new()
+        .width(52.0)
+        .height(32.0)
+        .radius(Full)
+        .fill(track)
+        .cursor(Pointer)
+        .on_hover(hover::track(key))
+        .on_click(move |_| on_toggle(!on))
+        .child(Stack::new(children![knob]).width(52.0).height(32.0))
+}
+
+/// A thick Material 3 slider, or on glass a slim track under a clear lens.
+/// `value` and the reported value are 0 to 1.
 pub fn slider(
     width: f32,
     height: f32,
@@ -272,6 +333,11 @@ pub fn slider(
     on_change: impl Fn(f32) + Clone + 'static,
 ) -> Rectangle {
     let value = value.clamp(0.0, 1.0);
+
+    if t.look.glass() {
+        return glass_slider(width, height, value, t, on_change);
+    }
+
     let handle_gap = 4.0;
     let handle = 4.0;
 
@@ -317,6 +383,52 @@ pub fn slider(
         .child(Stack::new(children![inactive, active, knob]).width(width).height(height))
 }
 
+/// The glass slider, in the same room as the Material one: `height` plus 6 above and below.
+fn glass_slider(width: f32, height: f32, value: f32, t: &Colors, on_change: impl Fn(f32) + Clone + 'static) -> Rectangle {
+    let outer = height + 12.0;
+    let track_height = (height * 0.4).clamp(4.0, 8.0);
+    let knob_height = outer - 2.0;
+    let knob_width = (knob_height * 1.5).round();
+
+    // the knob's middle runs from end to end of the track
+    let travel = (width - knob_width).max(0.0);
+    let knob_x = travel * value;
+    let middle = knob_x + knob_width / 2.0;
+    let track_y = (outer - track_height) / 2.0;
+
+    let rest = Rectangle::new()
+        .width(width)
+        .height(track_height)
+        .radius(Full)
+        .fill(t.surface_container_highest)
+        .translate(0.0, track_y);
+
+    let done = Rectangle::new()
+        .width(middle.max(track_height))
+        .height(track_height)
+        .radius(Full)
+        .fill(t.primary)
+        .translate(0.0, track_y);
+
+    let knob = Rectangle::new()
+        .width(knob_width)
+        .height(knob_height)
+        .radius(Full)
+        .glass(glass::material(t, glass::Kind::Knob))
+        .translate(knob_x, 1.0);
+
+    let drag = on_change.clone();
+    let scroll = on_change;
+
+    Rectangle::new()
+        .width(width)
+        .height(outer)
+        .cursor(Pointer)
+        .on_drag(move |point: Point| drag((point.x / width).clamp(0.0, 1.0)))
+        .on_scroll(move |step: Scroll| scroll((value - step.y * 0.05).clamp(0.0, 1.0)))
+        .child(Stack::new(children![rest, done, knob]).width(width).height(outer))
+}
+
 /// A progress bar without input, for battery, disk and the media position.
 pub fn progress(width: f32, height: f32, value: f32, fill: Color, track: Color) -> Rectangle {
     let value = value.clamp(0.0, 1.0);
@@ -343,16 +455,21 @@ pub fn card(t: &Colors, width: f32, child: impl Widget + 'static) -> Rectangle {
 }
 
 pub fn card_sized(t: &Colors, width: f32, height: f32, child: impl Widget + 'static) -> Rectangle {
-    Rectangle::new()
-        .width(width)
-        .height(height)
-        .radius(CARD_RADIUS)
-        .fill(t.surface_container)
-        .border(1.0, alpha(t.outline_variant, 0.5))
-        .shadow(Shadow::drop(t.shadow).blur(24.0).offset(0.0, 6.0).opacity(0.35))
+    let rect = Rectangle::new().width(width).height(height).radius(CARD_RADIUS);
+    panel(rect, t, 0.35)
         .padding(CARD_PADDING)
         .on_click(|_| {})
         .child(child)
+}
+
+/// A floating panel's surface: thick glass, or Material's container with a border
+/// and a shadow of `shadow` opacity.
+pub fn panel(rect: Rectangle, t: &Colors, shadow: f32) -> Rectangle {
+    glass::surface(rect, t, glass::Kind::Panel, |rect| {
+        rect.fill(t.surface_container)
+            .border(1.0, alpha(t.outline_variant, 0.5))
+            .shadow(Shadow::drop(t.shadow).blur(24.0).offset(0.0, 6.0).opacity(shadow))
+    })
 }
 
 /// A small header above a group of controls.

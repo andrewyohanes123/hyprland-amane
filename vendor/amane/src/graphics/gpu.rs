@@ -7,6 +7,7 @@ mod dispatch;
 mod encoder;
 mod flush;
 mod forget;
+mod glass;
 mod glyph;
 mod gradient;
 mod group;
@@ -102,6 +103,9 @@ pub struct Gpu {
     present: Pass,
     box_blur: Pass,
     erase: Pass,
+
+    // hyprland-shell patch: liquid glass, made the first time a window draws glass
+    glass_pipes: Option<glass::Pipes>,
 }
 
 impl Gpu {
@@ -160,6 +164,8 @@ impl Gpu {
             present,
             box_blur,
             erase,
+
+            glass_pipes: None,
         }
     }
 }

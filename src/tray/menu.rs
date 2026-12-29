@@ -211,13 +211,12 @@ pub fn card(t: &Colors) -> Rectangle {
     };
     let height = height.min(520.0) + 16.0;
 
-    Rectangle::new()
-        .width(WIDTH)
-        .height(height)
-        .radius(18.0)
-        .fill(t.surface_container)
-        .border(1.0, crate::theme::alpha(t.outline_variant, 0.5))
-        .shadow(amane::Shadow::drop(t.shadow).blur(20.0).offset(0.0, 6.0).opacity(0.35))
+    let rect = Rectangle::new().width(WIDTH).height(height).radius(18.0);
+    crate::ui::glass::surface(rect, t, crate::ui::glass::Kind::Panel, |rect| {
+        rect.fill(t.surface_container)
+            .border(1.0, crate::theme::alpha(t.outline_variant, 0.5))
+            .shadow(amane::Shadow::drop(t.shadow).blur(20.0).offset(0.0, 6.0).opacity(0.35))
+    })
         .padding(8.0)
         .on_click(|_| {})
         .child(Row::new(vec![body]))

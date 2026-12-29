@@ -53,6 +53,11 @@ fn draw_in_place(rectangle: &Rectangle, renderer: &mut Renderer, area: Area) {
 
     renderer.blur(area, radius, rectangle.blur);
 
+    // hyprland-shell patch: like the blur, the glass has to see the canvas, so it comes before the group
+    if let Some(glass) = rectangle.glass {
+        renderer.glass(area, radius, glass, rectangle.opacity);
+    }
+
     // the rectangle holding a mask is still drawing into this renderer, so the cut lands in it
     if let Fill::Mask = rectangle.fill {
         renderer.cut(area, radius, rectangle.opacity);
@@ -134,6 +139,11 @@ pub fn drop_shadow(rectangle: &Rectangle, renderer: &mut Renderer, area: Area, r
     let Some(shadow) = &rectangle.shadow else {
         return;
     };
+
+    // glass casts its own shadow, only outside its outline, so none shows through it
+    if rectangle.glass.is_some() {
+        return;
+    }
 
     if shadow.kind != Kind::Drop {
         return;

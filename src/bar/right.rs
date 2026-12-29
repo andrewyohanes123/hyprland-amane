@@ -68,7 +68,7 @@ fn power(t: &Colors, m: &BarMetrics, monitor: &Monitor) -> Rectangle {
     let key = format!("bar:power:{monitor}");
     // the picture sits close to the island's rounded end
     let rect = island_with(t, m, content, (m.island - picture) / 2.0).on_click(move |_| Ui::toggle(Panel::Power, &monitor));
-    let fill = if open { t.secondary_container } else { t.surface_container };
+    let fill = if open { t.secondary_container } else { super::island_fill(t) };
     ui::interactive(rect, &key, fill, t.on_surface)
 }
 
@@ -124,7 +124,7 @@ fn notifications(t: &Colors, m: &BarMetrics, monitor: &Monitor, right: f32) -> R
         ));
     }
 
-    let fill = if open { t.secondary_container } else { t.surface_container };
+    let fill = if open { t.secondary_container } else { super::island_fill(t) };
     let key = format!("bar:notif:{}", monitor.name);
     let monitor = monitor.name.clone();
     let rect = Rectangle::new()

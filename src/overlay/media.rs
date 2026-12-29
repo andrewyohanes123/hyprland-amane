@@ -115,6 +115,34 @@ pub fn card(t: &Colors) -> Option<Rectangle> {
     ])
     .gap(10.0);
 
+    let content = Rectangle::new().width(Parent).height(Parent).padding(Padding::from(16.0)).child(body);
+
+    // on glass: the blurred cover lies under the glass, which bends it
+    if t.look.glass() {
+        let mut layers: Vec<Box<dyn Widget>> = Vec::new();
+        let mut glass = ui::glass::material(t, ui::glass::Kind::Panel);
+        match &spotify.art {
+            Some(path) => layers.push(Box::new(
+                Rectangle::new()
+                    .width(WIDTH)
+                    .height(HEIGHT)
+                    .radius(ui::CARD_RADIUS)
+                    .fill(Image::cover(path.clone()).thumbnail(160, 160).blurred(24)),
+            )),
+            None => glass = glass.backdrop(false),
+        }
+        layers.push(Box::new(
+            Rectangle::new().width(WIDTH).height(HEIGHT).radius(ui::CARD_RADIUS).glass(glass).child(content),
+        ));
+        return Some(
+            Rectangle::new()
+                .width(WIDTH)
+                .height(HEIGHT)
+                .on_click(|_| {})
+                .child(Stack::new(layers).width(WIDTH).height(HEIGHT)),
+        );
+    }
+
     // the cover, blurred and darkened, behind everything
     let backdrop: Box<dyn Widget> = match &spotify.art {
         Some(path) => Box::new(
@@ -137,16 +165,7 @@ pub fn card(t: &Colors) -> Option<Rectangle> {
             .shadow(Shadow::drop(t.shadow).blur(24.0).offset(0.0, 6.0).opacity(0.35))
             .clip()
             .on_click(|_| {})
-            .child(Stack::new(vec![
-                backdrop,
-                Box::new(
-                    Rectangle::new()
-                        .width(Parent)
-                        .height(Parent)
-                        .padding(Padding::from(16.0))
-                        .child(body),
-                ),
-            ])
+            .child(Stack::new(vec![backdrop, Box::new(content)])
             .width(WIDTH)
             .height(HEIGHT)),
     )

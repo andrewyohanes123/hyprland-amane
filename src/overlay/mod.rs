@@ -168,6 +168,9 @@ fn motion(key: &str, open: Option<&Panel>) -> (Option<Panel>, f32) {
     })
 }
 
+/// How dark the screen gets behind the launcher, clipboard, emoji picker and power dialog.
+const SCRIM: f32 = 0.18;
+
 /// Room around a card's window for its shadow.
 const SHADOW_SIDE: f32 = 28.0;
 const SHADOW_BELOW: f32 = 36.0;
@@ -196,8 +199,9 @@ pub fn view(monitor: &Monitor) -> LayerWindow {
     }
 
     // the scrim fades through its color: an opacity group the size of the screen
-    // would cost a full-screen blend every animation frame
-    let backdrop_fill = if drawn.is_some() { alpha(t.scrim, 0.45 * progress) } else { amane::Color::TRANSPARENT };
+    // would cost a full-screen blend every animation frame; it stays under Hyprland's
+    // ignore_alpha for the overlay (0.2), or the whole screen would blur as it fades in
+    let backdrop_fill = if drawn.is_some() { alpha(t.scrim, SCRIM * progress) } else { amane::Color::TRANSPARENT };
     let mut backdrop = Rectangle::new().width(Parent).height(Parent).fill(backdrop_fill);
     if open.is_some() {
         backdrop = backdrop.on_click(|_| Ui::close());

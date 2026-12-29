@@ -417,12 +417,14 @@ fn sign_in_panel(t: &Colors, preview: bool, checking: bool, failed: bool, previe
     let name = crate::profile::display_name(&profile);
     let avatar: Box<dyn Widget> = Box::new(crate::profile::raised_avatar(t, &profile, 184.0));
 
-    let field = Rectangle::new()
-        .width(300.0)
-        .height(44.0)
-        .radius(Full)
-        .fill(Color::rgba(255, 255, 255, 38))
-        .border(1.0, Color::rgba(255, 255, 255, 90))
+    // the lock screen writes in white, so its glass is dark whatever the theme
+    let field = Rectangle::new().width(300.0).height(44.0).radius(Full);
+    let field = if t.look.glass() {
+        field.glass(ui::glass::material(t, ui::glass::Kind::Bar).dark(true))
+    } else {
+        field.fill(Color::rgba(255, 255, 255, 38)).border(1.0, Color::rgba(255, 255, 255, 90))
+    };
+    let field = field
         .padding(Padding { top: 0.0, right: 4.0, bottom: 0.0, left: 18.0 })
         .align_child(amane::Start, Center)
         .child(
@@ -508,13 +510,14 @@ fn now_playing(t: &Colors, _width: f32) -> Option<Rectangle> {
     .align(Center)
     .width(Parent);
 
+    let card = Rectangle::new().width(440.0).height(84.0).radius(24.0);
+    let card = if t.look.glass() {
+        card.glass(ui::glass::material(t, ui::glass::Kind::Sheet).dark(true))
+    } else {
+        card.fill(alpha(Color::BLACK, 0.35)).border(1.0, Color::rgba(255, 255, 255, 40))
+    };
     Some(
-        Rectangle::new()
-            .width(440.0)
-            .height(84.0)
-            .radius(24.0)
-            .fill(alpha(Color::BLACK, 0.35))
-            .border(1.0, Color::rgba(255, 255, 255, 40))
+        card
             .padding(Padding { top: 14.0, right: 10.0, bottom: 14.0, left: 14.0 })
             .on_click(|_| {})
             .child(row),
@@ -567,12 +570,10 @@ fn power_menu_card(t: &Colors) -> Rectangle {
         item("lock:shutdown", icons::POWER_SETTINGS_NEW, "Shut down", crate::overlay::power::POWEROFF),
     ])
     .gap(2.0);
-    Rectangle::new()
-        .width(200.0)
-        .height(ui::height_of(&column) + 12.0)
-        .radius(16.0)
-        .fill(t.surface_container_high)
-        .shadow(Shadow::drop(Color::BLACK).blur(20.0).offset(0.0, 6.0).opacity(0.4))
+    crate::ui::glass::surface(Rectangle::new().width(200.0).height(ui::height_of(&column) + 12.0).radius(16.0), t, crate::ui::glass::Kind::Sheet, |rect| {
+        rect.fill(t.surface_container_high)
+            .shadow(Shadow::drop(Color::BLACK).blur(20.0).offset(0.0, 6.0).opacity(0.4))
+    })
         .padding(6.0)
         .on_click(|_| {})
         .child(column)

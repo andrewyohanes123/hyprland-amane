@@ -84,13 +84,11 @@ pub fn view(t: &Colors, width: f32, height: f32) -> Vec<Box<dyn Widget>> {
     let y = (height * 0.18).max(40.0);
 
     let submit = list.clone();
-    let search = Rectangle::new()
-        .width(WIDTH)
-        .height(56.0)
-        .radius(Full)
-        .fill(t.surface_container_high)
-        .border(1.0, alpha(t.outline_variant, 0.7))
-        .shadow(Shadow::drop(t.shadow).blur(30.0).offset(0.0, 10.0).opacity(0.4))
+    let search = crate::ui::glass::surface(Rectangle::new().width(WIDTH).height(56.0).radius(Full), t, crate::ui::glass::Kind::Panel, |rect| {
+        rect.fill(t.surface_container_high)
+            .border(1.0, alpha(t.outline_variant, 0.7))
+            .shadow(Shadow::drop(t.shadow).blur(30.0).offset(0.0, 10.0).opacity(0.4))
+    })
         .padding(Padding { top: 0.0, right: 8.0, bottom: 0.0, left: 20.0 })
         .align_child(amane::Start, Center)
         .on_click(|_| {})
@@ -142,13 +140,11 @@ pub fn view(t: &Colors, width: f32, height: f32) -> Vec<Box<dyn Widget>> {
     let list_height = ui::height_of(&column).min(MAX_LIST);
     let body: Box<dyn Widget> = Box::new(ScrollArea::new("clipboard:list", column).width(inner).height(list_height));
 
-    let panel = Rectangle::new()
-        .width(WIDTH)
-        .height(list_height + 20.0)
-        .radius(26.0)
-        .fill(t.surface_container)
-        .border(1.0, alpha(t.outline_variant, 0.5))
-        .shadow(Shadow::drop(t.shadow).blur(30.0).offset(0.0, 10.0).opacity(0.4))
+    let panel = crate::ui::glass::surface(Rectangle::new().width(WIDTH).height(list_height + 20.0).radius(26.0), t, crate::ui::glass::Kind::Panel, |rect| {
+        rect.fill(t.surface_container)
+            .border(1.0, alpha(t.outline_variant, 0.5))
+            .shadow(Shadow::drop(t.shadow).blur(30.0).offset(0.0, 10.0).opacity(0.4))
+    })
         .padding(10.0)
         .on_click(|_| {})
         .child(Row::new(vec![body]))

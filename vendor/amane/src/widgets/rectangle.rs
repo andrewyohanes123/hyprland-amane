@@ -7,7 +7,7 @@ use std::path::PathBuf;
 
 use crate::graphics::{Color, VALUE_ROWS};
 use crate::input::Handlers;
-use crate::{Align, Fill, Padding, Radius, Shadow, Size};
+use crate::{Align, Fill, Glass, Padding, Radius, Shadow, Size};
 
 use super::Widget;
 
@@ -22,6 +22,7 @@ pub struct Rectangle {
     pub(crate) border_thickness: f32,
     pub(crate) border_color: Color,
     pub(crate) blur: f32,
+    pub(crate) glass: Option<Glass>,
     pub(crate) opacity: f32,
     pub(crate) shadow: Option<Shadow>,
     pub(crate) shader: Option<PathBuf>,
@@ -111,6 +112,17 @@ impl Rectangle {
         self
     }
 
+    /*
+     * hyprland-shell patch: liquid glass under the fill, bending and lighting
+     * what the window drew behind the rectangle; it casts its own shadow, so
+     * a drop shadow set with shadow() is left out
+     */
+    pub fn glass(mut self, glass: Glass) -> Self {
+        self.glass = Some(glass);
+
+        self
+    }
+
     pub fn opacity(mut self, opacity: f32) -> Self {
         self.opacity = opacity;
 
@@ -196,6 +208,7 @@ impl RectangleNeedsHeight {
             border_thickness: 0.0,
             border_color: Color::TRANSPARENT,
             blur: 0.0,
+            glass: None,
             opacity: 1.0,
             shadow: None,
             shader: None,

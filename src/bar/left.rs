@@ -252,7 +252,7 @@ fn spotify(t: &Colors, m: &BarMetrics, monitor: &Monitor, x: f32) -> Option<Rect
     .gap(m.inner_gap + 2.0)
     .align(Center);
 
-    let fill = if open { t.secondary_container } else { t.surface_container };
+    let fill = if open { t.secondary_container } else { super::island_fill(t) };
     let key = format!("bar:spotify:{}", monitor.name);
     let monitor = monitor.name.clone();
 

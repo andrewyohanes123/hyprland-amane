@@ -338,8 +338,11 @@ pub fn view(monitor: &Monitor) -> LayerWindow {
     let open_menu = menu().filter(|(name, _)| *name == monitor.name).map(|(_, index)| index);
 
     let mut hits: Vec<Box<dyn Widget>> = Vec::new();
+    // every tile's glass before any tile's content: each glass splits the drawing,
+    // and content in between would cost a pass over the whole window per tile
+    let mut glasses: Vec<Box<dyn Widget>> = Vec::new();
     let mut visuals: Vec<Box<dyn Widget>> = Vec::new();
-    let mut lifted: Option<Box<dyn Widget>> = None;
+    let mut lifted: Vec<Box<dyn Widget>> = Vec::new();
     let mut areas: Vec<InputArea> = Vec::new();
     let mut extent: (f32, f32) = (1.0, 1.0);
 
@@ -371,7 +374,9 @@ pub fn view(monitor: &Monitor) -> LayerWindow {
                 .translate(at.0, at.1),
         ));
 
-        let frame = frame(&t, tile, &stats, &monitor.name, live.is_some()).translate(shown.0, shown.1);
+        let Frame { glass, body } = frame(&t, tile, &stats, monitor, live.is_some(), shown);
+        let glass = glass.map(|glass| Box::new(glass.translate(shown.0, shown.1)) as Box<dyn Widget>);
+        let body = body.translate(shown.0, shown.1);
         if live.is_some() {
             // where it will land, under the tile that's held
             visuals.push(Box::new(
@@ -383,13 +388,16 @@ pub fn view(monitor: &Monitor) -> LayerWindow {
                     .border(2.0, alpha(t.primary, 0.45))
                     .translate(cell.0, cell.1),
             ));
-            lifted = Some(Box::new(frame));
+            lifted.extend(glass);
+            lifted.push(Box::new(body));
         } else {
-            visuals.push(Box::new(frame));
+            glasses.extend(glass);
+            visuals.push(Box::new(body));
         }
     }
 
     let mut layers = hits;
+    layers.extend(glasses);
     layers.extend(visuals);
     layers.extend(lifted);
 
@@ -498,13 +506,12 @@ fn tile_menu(t: &Colors, monitor: &str, index: usize, current: TileSize, columns
 
     let column = Column::new(items).gap(2.0).width(inner);
     let height = ui::height_of(&column) + 12.0;
-    Rectangle::new()
-        .width(width)
-        .height(height)
-        .radius(16.0)
-        .fill(t.surface_container_high)
-        .border(1.0, alpha(t.outline_variant, 0.6))
-        .shadow(Shadow::drop(t.shadow).blur(18.0).offset(0.0, 6.0).opacity(0.35))
+    let rect = Rectangle::new().width(width).height(height).radius(16.0);
+    ui::glass::surface(rect, t, ui::glass::Kind::Panel, |rect| {
+        rect.fill(t.surface_container_high)
+            .border(1.0, alpha(t.outline_variant, 0.6))
+            .shadow(Shadow::drop(t.shadow).blur(18.0).offset(0.0, 6.0).opacity(0.35))
+    })
         .padding(6.0)
         .on_hover(|inside| {
             if !inside {
@@ -518,9 +525,17 @@ fn radius(size: TileSize) -> f32 {
     if size == TileSize::Small { 20.0 } else { 28.0 }
 }
 
+/// A tile as drawn: in the glass style its glass over the wallpaper behind it apart
+/// from what it shows, so every tile's glass can go down before any content.
+struct Frame {
+    glass: Option<Rectangle>,
+    body: Rectangle,
+}
+
 /// The tile surface with its content for its kind and size; a held tile casts a
-/// deeper shadow, as if lifted off the desktop.
-fn frame(t: &Colors, tile: &TileConfig, stats: &SysStats, monitor: &str, held: bool) -> Rectangle {
+/// deeper shadow, as if lifted off the desktop. In the glass style it is glass over
+/// the wallpaper behind it, `at` being where it is drawn in the window.
+fn frame(t: &Colors, tile: &TileConfig, stats: &SysStats, monitor: &Monitor, held: bool, at: (f32, f32)) -> Frame {
     let (width, height) = grid::size(tile.size);
     let small = tile.size == TileSize::Small;
     let padding = if small { 8.0 } else { 16.0 };
@@ -532,8 +547,30 @@ fn frame(t: &Colors, tile: &TileConfig, stats: &SysStats, monitor: &str, held: b
         TileKind::Disk => disk(t, tile.size, stats, inner),
         TileKind::DiskIo => disk_io(t, tile.size, stats, inner),
         TileKind::Network => network(t, tile.size, stats, inner),
-        TileKind::NowPlaying => now_playing(t, tile.size, monitor, inner),
+        TileKind::NowPlaying => now_playing(t, tile.size, &monitor.name, inner),
     };
+
+    if t.look.glass() {
+        // the window starts under the bar, so the wallpaper behind sits that much lower
+        let origin = (at.0, at.1 + crate::bar::BarMetrics::current().window);
+        let glass = if held {
+            ui::glass::material(t, ui::glass::Kind::Bar).shadow_shape(22.0, 12.0).shadow_scale(1.6)
+        } else {
+            ui::glass::material(t, ui::glass::Kind::Bar).shadow_shape(14.0, 4.0)
+        };
+        let surface = Rectangle::new().width(width).height(height).radius(radius(tile.size)).glass(glass);
+        let corner = amane::Radius::Fixed(radius(tile.size));
+        let layers = ui::glass::on_wallpaper(monitor, origin, width, height, corner, surface);
+
+        let mut body = Rectangle::new().width(width).height(height).radius(radius(tile.size));
+        if held {
+            body = body.border(1.5, alpha(t.primary, 0.6));
+        }
+        return Frame {
+            glass: Some(Rectangle::new().width(width).height(height).child(layers)),
+            body: body.padding(padding).child(Row::new(vec![content])),
+        };
+    }
 
     let shadow = if held {
         Shadow::drop(t.shadow).blur(26.0).offset(0.0, 12.0).opacity(0.4)
@@ -541,7 +578,7 @@ fn frame(t: &Colors, tile: &TileConfig, stats: &SysStats, monitor: &str, held: b
         Shadow::drop(t.shadow).blur(18.0).offset(0.0, 4.0).opacity(0.25)
     };
 
-    Rectangle::new()
+    let body = Rectangle::new()
         .width(width)
         .height(height)
         .radius(radius(tile.size))
@@ -549,7 +586,8 @@ fn frame(t: &Colors, tile: &TileConfig, stats: &SysStats, monitor: &str, held: b
         .border(1.0, alpha(if held { t.primary } else { t.outline_variant }, 0.45))
         .shadow(shadow)
         .padding(padding)
-        .child(Row::new(vec![content]))
+        .child(Row::new(vec![content]));
+    Frame { glass: None, body }
 }
 
 fn header(t: &Colors, codepoint: char, label: &str, value: String, width: f32) -> Row {
@@ -649,47 +687,61 @@ fn cpu(t: &Colors, size: TileSize, stats: &SysStats, (width, height): (f32, f32)
         }
         TileSize::Wide | TileSize::Large => {
             let value = stats.cpu_temp.map_or(cores.clone(), |celsius| format!("{celsius:.0}°C · {cores}"));
-            let ring_size = if size == TileSize::Large { 120.0 } else { 104.0 };
-            let bars_width = width - ring_size - 16.0;
-            let bars_height = if size == TileSize::Large { ring_size } else { height - 34.0 };
-            let top = Row::new(children![
-                ring(t, stats.cpu, ring_size, 11.0, percent(stats.cpu), 22.0),
-                core_bars(t, &stats.cores, bars_width, bars_height),
-            ])
-            .gap(16.0)
-            .align(Center);
-            let mut parts: Vec<Box<dyn Widget>> = vec![Box::new(header_tinted(t, icons::DEVELOPER_BOARD, "CPU", value, temp_color, width)), Box::new(top)];
-            if size == TileSize::Large {
-                let graph_height = height - 26.0 - ring_size - 24.0;
-                parts.push(Box::new(graph(&history, width, graph_height.max(20.0), t.primary)));
-            }
+            let header = header_tinted(t, icons::DEVELOPER_BOARD, "CPU", value, temp_color, width);
+            let load_color = if stats.cpu > 0.9 { t.error } else { t.on_surface };
+            let parts: Vec<Box<dyn Widget>> = if size == TileSize::Wide {
+                // the load beside the last minute and a half of it, the cores underneath
+                let strip = 10.0;
+                let graph_height = height - 36.0 - strip;
+                let number = 72.0;
+                let load = Rectangle::new().width(number).height(graph_height).align_child(amane::Start, Center).child(
+                    Column::new(children![ui::strong(percent(stats.cpu), 30.0, load_color), ui::text("load", 11.0, t.on_surface_variant)]).gap(0.0),
+                );
+                children![
+                    header,
+                    Row::new(children![load, graph(&history, width - number, graph_height, t.primary)]).align(Center),
+                    core_strip(t, &stats.cores, width, strip),
+                ]
+            } else {
+                let (strip, number) = (14.0, 48.0);
+                let graph_height = (height - 20.0 - number - strip - 24.0).max(20.0);
+                let load = Row::new(children![
+                    ui::strong(percent(stats.cpu), 40.0, load_color),
+                    ui::text("load · last 90 s", 12.0, t.on_surface_variant),
+                ])
+                .gap(10.0)
+                .align(Center)
+                .height(number);
+                children![header, load, graph(&history, width, graph_height, t.primary), core_strip(t, &stats.cores, width, strip)]
+            };
             Box::new(Column::new(parts).gap(8.0))
         }
     }
 }
 
-/// One vertical bar per core.
-fn core_bars(t: &Colors, cores: &[f32], width: f32, height: f32) -> Row {
-    let count = cores.len().max(1) as f32;
-    let gap = if count > 16.0 { 2.0 } else { 4.0 };
-    let bar = ((width - gap * (count - 1.0)) / count).max(2.0);
-    let bars: Vec<Box<dyn Widget>> = cores
-        .iter()
-        .map(|usage| {
-            let filled = (height * usage.clamp(0.0, 1.0)).max(bar.min(4.0));
-            let color = if *usage > 0.9 { t.error } else { t.primary };
-            Box::new(
-                Rectangle::new()
-                    .width(bar)
-                    .height(height)
-                    .radius(bar.min(6.0) / 2.0)
-                    .fill(t.secondary_container)
-                    .align_child(Center, amane::End)
-                    .child(Rectangle::new().width(bar).height(filled).radius(bar.min(6.0) / 2.0).fill(color)),
-            ) as Box<dyn Widget>
+/// One pill per core that glows from faint to the accent color with its load, red
+/// when it is nearly full; past 24 cores they wrap into two rows.
+fn core_strip(t: &Colors, cores: &[f32], width: f32, height: f32) -> Column {
+    let rows = if cores.len() > 24 { 2 } else { 1 };
+    let per_row = cores.len().div_ceil(rows).max(1);
+    let gap = if per_row > 16 { 2.0 } else { 4.0 };
+    let cell_width = ((width - gap * (per_row - 1) as f32) / per_row as f32).max(2.0);
+    let cell_height = (height - gap * (rows - 1) as f32) / rows as f32;
+    let lines: Vec<Box<dyn Widget>> = cores
+        .chunks(per_row)
+        .map(|line| {
+            let cells: Vec<Box<dyn Widget>> = line
+                .iter()
+                .map(|usage| {
+                    let usage = usage.clamp(0.0, 1.0);
+                    let color = if usage > 0.9 { t.error } else { alpha(t.primary, 0.15 + 0.85 * usage) };
+                    Box::new(Rectangle::new().width(cell_width).height(cell_height).radius(cell_width.min(cell_height) / 2.0).fill(color)) as Box<dyn Widget>
+                })
+                .collect();
+            Box::new(Row::new(cells).gap(gap)) as Box<dyn Widget>
         })
         .collect();
-    Row::new(bars).gap(gap)
+    Column::new(lines).gap(gap)
 }
 
 fn memory(t: &Colors, size: TileSize, stats: &SysStats, (width, height): (f32, f32)) -> Box<dyn Widget> {

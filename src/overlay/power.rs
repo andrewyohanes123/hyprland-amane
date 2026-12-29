@@ -143,12 +143,10 @@ pub fn view(t: &Colors, width: f32, height: f32) -> Rectangle {
     let card_width = row_width + 64.0;
     let card_height = ui::height_of(&panel) + 64.0;
 
-    Rectangle::new()
-        .width(card_width)
-        .height(card_height)
-        .radius(36.0)
-        .fill(t.surface_container)
-        .shadow(Shadow::drop(t.shadow).blur(40.0).offset(0.0, 12.0).opacity(0.45))
+    crate::ui::glass::surface(Rectangle::new().width(card_width).height(card_height).radius(36.0), t, crate::ui::glass::Kind::Panel, |rect| {
+        rect.fill(t.surface_container)
+            .shadow(Shadow::drop(t.shadow).blur(40.0).offset(0.0, 12.0).opacity(0.45))
+    })
         .padding(32.0)
         .on_click(|_| {})
         .child(panel)

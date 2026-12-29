@@ -10,8 +10,8 @@ pub mod peek;
 mod right;
 
 use amane::{
-    Center, Full, Layer, LayerWindow, Monitor, Padding, Parent, Rectangle, Row, Service, Shadow,
-    Stack, Vertical, Widget, Zone, children,
+    Center, Color, Full, Layer, LayerWindow, Monitor, Padding, Parent, Rectangle, Row, Service, Shadow, Stack,
+    Vertical, Widget, Zone, children,
 };
 
 use crate::services::clock::{CalendarPage, Clock};
@@ -19,6 +19,7 @@ use crate::services::ui_state::{Panel, Ui};
 use crate::settings::{BarPart, BarSettings, Part};
 use crate::theme::{Colors, Theme, alpha};
 use crate::ui;
+use crate::ui::glass::Kind;
 
 /// Sizes of everything in the bar, from the spacing setting `s` (4 to 20).
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -114,8 +115,13 @@ fn content(t: &Colors, m: &BarMetrics, monitor: &Monitor) -> Rectangle {
 
     let content: Box<dyn Widget> = if m.floating {
         // three floating islands: left, center and right, each on its own surface
-        let sides = Row::new(children![section(t, m, left), ui::grow(), section(t, m, right)]).width(Parent).align(Center);
-        let middle = Rectangle::new().width(Parent).height(m.bar).align_child(Center, Center).child(section(t, m, clock));
+        let (start, end) = (section(t, m, left), section(t, m, right));
+        let sides = Row::new(children![start, ui::grow(), end]).width(Parent).align(Center);
+        let middle = Rectangle::new()
+            .width(Parent)
+            .height(m.bar)
+            .align_child(Center, Center)
+            .child(section(t, m, clock));
         Box::new(Stack::new(children![sides, middle]).width(Parent).height(m.bar))
     } else {
         let sides = Row::new(children![left, ui::grow(), right]).width(Parent).align(Center);
@@ -126,15 +132,19 @@ fn content(t: &Colors, m: &BarMetrics, monitor: &Monitor) -> Rectangle {
         ])
         .width(Parent)
         .height(Parent);
-        Box::new(
-            Rectangle::new()
-                .width(Parent)
-                .height(m.bar)
-                .fill(t.surface)
-                .padding(Padding { top: 0.0, right: m.edge, bottom: 0.0, left: m.edge })
-                .align_child(Center, Center)
-                .child(content),
-        )
+        let bar = Rectangle::new()
+            .width(Parent)
+            .height(m.bar)
+            .padding(Padding { top: 0.0, right: m.edge, bottom: 0.0, left: m.edge })
+            .align_child(Center, Center)
+            .child(content);
+        if t.look.glass() {
+            // runs past the screen's top and sides, so only its lower edge catches the light
+            let glass = glass(t).bleed(40.0, 40.0, 0.0, 40.0).shadow(0.0);
+            Box::new(bar.glass(glass))
+        } else {
+            Box::new(bar.fill(t.surface))
+        }
     };
 
     Rectangle::new()
@@ -144,18 +154,30 @@ fn content(t: &Colors, m: &BarMetrics, monitor: &Monitor) -> Rectangle {
         .child(Row::new(vec![content]).width(Parent))
 }
 
-/// One floating section of the bar: a rounded surface around a group of islands.
+/// The bar's glass: no copy of what is behind it, which a client can't read when it
+/// is other apps, so Hyprland's blur of the `hs-bar` layer shows through instead.
+fn glass(t: &Colors) -> amane::Glass {
+    ui::glass::material(t, Kind::Bar).backdrop(false)
+}
+
+/// One floating section of the bar: a rounded surface around a group of islands, a
+/// capsule of glass in the glass style.
 fn section(t: &Colors, m: &BarMetrics, child: impl Widget + 'static) -> Rectangle {
     let width = ui::width_of(&child) + m.section_pad * 2.0;
-    Rectangle::new()
-        .width(width)
-        .height(m.bar)
-        .radius(Full)
-        .fill(t.surface)
+    let rect = Rectangle::new().width(width).height(m.bar).radius(Full).align_child(Center, Center).child(child);
+
+    if t.look.glass() {
+        // the window leaves only a few pixels under the bar for its shadow
+        return rect.glass(glass(t).shadow_shape(m.inset_bottom + 2.0, 1.0));
+    }
+    rect.fill(t.surface)
         .border(1.0, alpha(t.outline_variant, 0.45))
         .shadow(Shadow::drop(t.shadow).blur(m.inset_bottom + 3.0).offset(0.0, 1.0).opacity(0.3))
-        .align_child(Center, Center)
-        .child(child)
+}
+
+/// The resting fill of an island: none on glass, where the bar's glass is the surface.
+pub fn island_fill(t: &Colors) -> Color {
+    if t.look.glass() { Color::TRANSPARENT } else { t.surface_container }
 }
 
 /// A rounded group of bar items on a raised surface, `pad` wide on each side.
@@ -165,7 +187,7 @@ pub fn island_with(t: &Colors, m: &BarMetrics, child: impl Widget + 'static, pad
         .width(width)
         .height(m.island)
         .radius(Full)
-        .fill(t.surface_container)
+        .fill(island_fill(t))
         .align_child(Center, Center)
         .child(child)
 }
@@ -197,7 +219,7 @@ fn clock(t: &Colors, m: &BarMetrics, monitor: &str) -> Rectangle {
 
     let key = format!("bar:clock:{monitor}");
     let monitor = monitor.to_string();
-    let fill = if open { t.secondary_container } else { t.surface_container };
+    let fill = if open { t.secondary_container } else { island_fill(t) };
     let rect = island(t, m, content).on_click(move |_| toggle(Panel::Calendar, &monitor, Anchor::Center));
     ui::interactive(rect, &key, fill, t.on_surface)
 }

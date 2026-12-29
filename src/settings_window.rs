@@ -13,7 +13,7 @@ use amane::{
 use crate::services::hypr::Hypr;
 use crate::services::ui_state::{Panel, Ui};
 use crate::services::wallpapers::Wallpapers;
-use crate::settings::{Settings, ThemeSource, TileKind, WallpaperFit};
+use crate::settings::{Settings, Style, ThemeSource, TileKind, WallpaperFit};
 use crate::theme::{Colors, Theme, icons};
 use crate::ui;
 use crate::wallpaper;
@@ -93,7 +93,13 @@ fn view() -> Window {
     let header = ui::strong(PAGES[page].1, 26.0, t.on_surface);
     let page_column = Column::new(vec![Box::new(header), Box::new(body)]).gap(20.0).width(content);
 
-    let solid = Color::rgba(t.surface.red(), t.surface.green(), t.surface.blue(), t.surface.alpha().max(235));
+    // a sheet of glass past every edge, so only its veil shows, or a nearly solid surface
+    let background = Rectangle::new().width(Parent).height(Parent);
+    let background = if t.look.glass() {
+        background.glass(ui::glass::material(&t, ui::glass::Kind::Panel).bleed(40.0, 40.0, 40.0, 40.0).shadow(0.0))
+    } else {
+        background.fill(Color::rgba(t.surface.red(), t.surface.green(), t.surface.blue(), t.surface.alpha().max(235)))
+    };
 
     Window::new()
         .title("Shell Settings")
@@ -105,7 +111,7 @@ fn view() -> Window {
             }
         })
         .child(
-            Rectangle::new().width(Parent).height(Parent).fill(solid).child(Row::new(children![
+            background.child(Row::new(children![
                 rail(&t, page, height),
                 Rectangle::new()
                     .width(Parent)
@@ -327,6 +333,13 @@ fn appearance(t: &Colors, width: f32) -> Column {
     .gap(8.0)
     .align(Center);
 
+    let style = settings.style;
+    let styles: Vec<(Option<char>, &str)> = Style::ALL.iter().map(|style| (None, style.label())).collect();
+    let chosen = Style::ALL.iter().position(|option| *option == style).unwrap_or(0);
+    let style_picker = ui::segmented("settings:style", &styles, chosen, inner, t, |index| {
+        Settings::change(|settings| settings.style = Style::ALL[index]);
+    });
+
     let opacity = staged::opacity().unwrap_or(settings.opacity);
     let transparency = Row::new(children![
         ui::slider(inner - 72.0, 16.0, (opacity - 0.4) / 0.6, t, |value| {
@@ -343,8 +356,20 @@ fn appearance(t: &Colors, width: f32) -> Column {
             Box::new(ui::schemes::picker_with(t, inner, false)),
             Box::new(setting(t, "Custom color", "Any hex color as the seed for the scheme", inner, Box::new(custom))),
         ])),
-        Box::new(group(t, "Transparency", width, vec![
-            Box::new(ui::text("How see-through the bar, popups, panels, tiles and the lock screen are.", 13.0, t.on_surface_variant)),
+        Box::new(group(t, "Style", width, vec![
+            Box::new(ui::text("Glass bends and lights what is behind the bar, popups and tiles. Material draws them as solid, tinted surfaces.", 13.0, t.on_surface_variant).wrap().max_lines(2)),
+            Box::new(style_picker),
+        ])),
+        Box::new(group(t, if style == Style::Glass { "Glass" } else { "Transparency" }, width, vec![
+            Box::new(ui::text(
+                if style == Style::Glass {
+                    "From clear glass to frosted glass, for the bar, popups, panels, tiles and the lock screen."
+                } else {
+                    "How see-through the bar, popups, panels, tiles and the lock screen are."
+                },
+                13.0,
+                t.on_surface_variant,
+            )),
             Box::new(transparency),
         ])),
     ])

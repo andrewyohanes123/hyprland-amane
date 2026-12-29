@@ -19,6 +19,31 @@ pub enum ThemeSource {
     Seed(u32),
 }
 
+/// How the shell's surfaces are drawn.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+pub enum Style {
+    /// Liquid glass: bends, blurs and lights what is behind it, in neutral colors.
+    #[default]
+    Glass,
+    /// Material You: solid surfaces tinted by the color scheme.
+    Material,
+}
+
+impl Style {
+    pub const ALL: [Style; 2] = [Style::Glass, Style::Material];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Style::Glass => "Glass",
+            Style::Material => "Material",
+        }
+    }
+
+    pub fn parse(text: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|style| style.label().eq_ignore_ascii_case(text.trim()))
+    }
+}
+
 /// The Material 3 dynamic scheme variants offered in the switcher.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 pub enum SchemeVariant {
@@ -239,7 +264,8 @@ pub struct Settings {
     pub theme_source: ThemeSource,
     pub variant: SchemeVariant,
     pub dark: bool,
-    /// How opaque every surface is, 0.4 to 1.
+    pub style: Style,
+    /// How opaque every surface is, 0.4 to 1; in the glass style, from clear to frosted glass.
     pub opacity: f32,
     pub do_not_disturb: bool,
     pub profile: ProfileSettings,
@@ -262,6 +288,7 @@ impl Default for Settings {
             theme_source: ThemeSource::Wallpaper,
             variant: SchemeVariant::TonalSpot,
             dark: true,
+            style: Style::Glass,
             opacity: 0.94,
             do_not_disturb: false,
             profile: ProfileSettings::default(),
@@ -508,6 +535,10 @@ impl Settings {
                 let dark = flag()?;
                 Settings::change(|settings| settings.dark = dark);
             }
+            "style" => {
+                let style = Style::parse(value).ok_or_else(|| String::from("style takes glass or material"))?;
+                Settings::change(|settings| settings.style = style);
+            }
             "desktop_tiles" => {
                 let shown = flag()?;
                 Settings::change(|settings| settings.desktop_tiles = shown);
@@ -529,7 +560,7 @@ impl Settings {
             }
             _ => {
                 return Err(String::from(
-                    "keys: bar.floating, bar.spacing, bar.peek, opacity, dark, desktop_tiles, lock.show_media, lock.clock_24h, wallpaper.fit",
+                    "keys: bar.floating, bar.spacing, bar.peek, opacity, dark, style, desktop_tiles, lock.show_media, lock.clock_24h, wallpaper.fit",
                 ));
             }
         }
@@ -631,6 +662,22 @@ mod tests {
         for kind in TileKind::ALL {
             assert_eq!(TileKind::parse(&format!("{kind:?}")), Some(kind));
         }
+    }
+
+    #[test]
+    fn glass_is_the_style_for_files_from_before_styles() {
+        let settings: Settings = serde_json::from_str(r#"{"dark": true, "opacity": 0.53}"#).unwrap();
+        assert_eq!(settings.style, Style::Glass);
+        assert_eq!(settings.opacity, 0.53);
+
+        let (settings, error) = parse(r#"{"style": "Paper", "dark": false}"#);
+        assert!(error.is_some());
+        assert_eq!(settings.style, Style::Glass);
+        assert!(!settings.dark);
+
+        assert_eq!(Style::parse("material"), Some(Style::Material));
+        assert_eq!(Style::parse(" Glass "), Some(Style::Glass));
+        assert_eq!(Style::parse("paper"), None);
     }
 
     #[test]

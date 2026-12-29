@@ -78,3 +78,44 @@ before shaping, since swash keeps one the font can't map as a missing glyph, and
 that stops ligatures like keycaps. A sequence the color font lacks falls back to
 its first letter as text. Invisible layout letters take no room. Plain ASCII text
 skips all of this.
+
+## 7. Liquid glass (`src/style/glass.rs`, `src/widgets/rectangle.rs`, `src/widgets/rectangle/draw.rs`, `src/graphics/renderer/command.rs`, `src/graphics/renderer/effect.rs`, `src/graphics/gpu/glass.rs`, `src/graphics/gpu/glass.wgsl`, `src/graphics/gpu/paint.rs`, `src/graphics/gpu/dispatch.rs`, `src/graphics/gpu.rs`, `src/lib.rs`, `src/style.rs`)
+
+`Rectangle::glass(Glass)` draws Apple-style liquid glass behind the rectangle's
+fill. The material and its shader are ported from rust-glass 0.4.0
+(<https://github.com/MasterKPG/rust-glass>, MIT, see `LICENSE-rust-glass`). That
+crate owns its own window and GPU device, so it can't be used as a library here.
+
+The glass bends what the window drew behind it through a curved edge, with color
+dispersion. It also adds:
+- a blur;
+- livelier colors;
+- a veil (white on light glass, gray on dark);
+- a specular rim that follows a light angle;
+- an inner glow and shade;
+- a soft shadow, outside the outline only.
+
+The presets are `regular`, `clear`, `thick` and `lens`. `strength` runs from clear
+(0) over the preset (0.35) to frosted (1), and `dark` switches to dark glass.
+
+Like `blur`, the glass is a canvas command, issued before the rectangle's group,
+and it costs these passes:
+1. a copy of the region under it;
+2. up to five half-size levels for the blur;
+3. one pass that writes the finished pixels.
+
+`backdrop(false)` skips the copy: the glass is then laid over the canvas, for
+glass with nothing drawn behind it in its window. Over a see-through canvas the
+veil and edges stay half transparent, so the compositor's blur still shows
+through. The rectangle's drop shadow is skipped, because glass casts its own.
+Glass that is turned or skewed falls back to the plain blur with the veil.
+
+The glass only sees its own canvas. Inside a faded group or a clip holding
+effects, that is the group's blank canvas, as with `blur`.
+
+Dark glass is darker than rust-glass's, as the shell asked for a darker tint in
+dark mode:
+- `regular` `dark_range` is (0.02, 0.36), was (0.06, 0.52);
+- `thick` `dark_range` is (0.02, 0.30), was (0.09, 0.44);
+- frosted dark glass goes to 0.06–0.10, was 0.13–0.18;
+- clearer-than-preset dark glass thins its veil half as much as light glass.

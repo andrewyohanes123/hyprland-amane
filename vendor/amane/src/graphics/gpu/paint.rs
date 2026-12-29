@@ -118,7 +118,19 @@ impl Gpu {
                 transform,
             } => self.shade(canvas, &shader, &values, area, path.as_ref(), transform),
 
-            _ => unreachable!("only blurs, cuts and shaders change the canvas"),
+            Command::Glass {
+                area,
+                radius,
+                transform,
+                glass,
+                opacity,
+            } => {
+                let blurred = self.glass(canvas, scene, area, radius, transform, &glass, opacity);
+
+                borrowed.extend(blurred);
+            }
+
+            _ => unreachable!("only blurs, cuts, shaders and glass change the canvas"),
         }
     }
 
@@ -320,7 +332,10 @@ enum Route {
 
 fn route(command: &Command) -> Route {
     match command {
-        Command::Blur { .. } | Command::Cut { .. } | Command::Shader { .. } => Route::Canvas,
+        Command::Blur { .. }
+        | Command::Cut { .. }
+        | Command::Shader { .. }
+        | Command::Glass { .. } => Route::Canvas,
 
         Command::Group { .. } => Route::OwnCanvas,
 
@@ -368,10 +383,13 @@ fn route(command: &Command) -> Route {
     }
 }
 
-// blurs, cuts and shaders work on the canvas itself, so a clip holding one draws on a canvas of its own
+// blurs, cuts, shaders and glass work on the canvas itself, so a clip holding one draws on a canvas of its own
 fn needs_own_canvas(commands: &[Command]) -> bool {
     commands.iter().any(|command| match command {
-        Command::Blur { .. } | Command::Cut { .. } | Command::Shader { .. } => true,
+        Command::Blur { .. }
+        | Command::Cut { .. }
+        | Command::Shader { .. }
+        | Command::Glass { .. } => true,
         Command::Group { commands, .. } | Command::Clip { commands, .. } => {
             needs_own_canvas(commands)
         }
@@ -387,7 +405,7 @@ fn straight(transform: Transform) -> bool {
     !turned && !flipped
 }
 
-fn device_area(area: Area, transform: Transform) -> Area {
+pub(super) fn device_area(area: Area, transform: Transform) -> Area {
     Area::new(
         area.x * transform.sx + transform.tx,
         area.y * transform.sy + transform.ty,

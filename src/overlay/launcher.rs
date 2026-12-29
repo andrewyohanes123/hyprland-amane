@@ -129,13 +129,11 @@ pub fn view(t: &Colors, width: f32, height: f32) -> Vec<Box<dyn Widget>> {
     // the search pill
     let submit_list = list.clone();
     let submit_action = current.action;
-    let search = Rectangle::new()
-        .width(WIDTH)
-        .height(SEARCH_HEIGHT)
-        .radius(Full)
-        .fill(t.surface_container_high)
-        .border(1.0, alpha(t.outline_variant, 0.7))
-        .shadow(Shadow::drop(t.shadow).blur(30.0).offset(0.0, 10.0).opacity(0.4))
+    let search = crate::ui::glass::surface(Rectangle::new().width(WIDTH).height(SEARCH_HEIGHT).radius(Full), t, crate::ui::glass::Kind::Panel, |rect| {
+        rect.fill(t.surface_container_high)
+            .border(1.0, alpha(t.outline_variant, 0.7))
+            .shadow(Shadow::drop(t.shadow).blur(30.0).offset(0.0, 10.0).opacity(0.4))
+    })
         .padding(Padding { top: 0.0, right: 22.0, bottom: 0.0, left: 20.0 })
         .align_child(amane::Start, Center)
         .on_click(|_| {})
@@ -207,13 +205,11 @@ fn app_icon(entry: &Entry, size: f32, t: &Colors) -> Box<dyn Widget> {
 }
 
 fn panel(t: &Colors, height: f32, child: impl Widget + 'static) -> Rectangle {
-    Rectangle::new()
-        .width(WIDTH)
-        .height(height)
-        .radius(28.0)
-        .fill(t.surface_container)
-        .border(1.0, alpha(t.outline_variant, 0.5))
-        .shadow(Shadow::drop(t.shadow).blur(30.0).offset(0.0, 10.0).opacity(0.4))
+    crate::ui::glass::surface(Rectangle::new().width(WIDTH).height(height).radius(28.0), t, crate::ui::glass::Kind::Panel, |rect| {
+        rect.fill(t.surface_container)
+            .border(1.0, alpha(t.outline_variant, 0.5))
+            .shadow(Shadow::drop(t.shadow).blur(30.0).offset(0.0, 10.0).opacity(0.4))
+    })
         .padding(10.0)
         .on_click(|_| update(|state| state.menu = None))
         .child(child)
@@ -417,13 +413,11 @@ fn context_menu(t: &Colors, entry: &Entry, pinned: bool) -> Rectangle {
 
     let column = Column::new(rows).gap(2.0).width(inner);
     let height = ui::height_of(&column) + 12.0;
-    Rectangle::new()
-        .width(width)
-        .height(height)
-        .radius(16.0)
-        .fill(t.surface_container_high)
-        .border(1.0, alpha(t.outline_variant, 0.6))
-        .shadow(Shadow::drop(t.shadow).blur(20.0).offset(0.0, 6.0).opacity(0.4))
+    crate::ui::glass::surface(Rectangle::new().width(width).height(height).radius(16.0), t, crate::ui::glass::Kind::Panel, |rect| {
+        rect.fill(t.surface_container_high)
+            .border(1.0, alpha(t.outline_variant, 0.6))
+            .shadow(Shadow::drop(t.shadow).blur(20.0).offset(0.0, 6.0).opacity(0.4))
+    })
         .padding(6.0)
         .on_click(|_| {})
         .child(column)

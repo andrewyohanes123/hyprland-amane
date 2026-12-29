@@ -4,6 +4,7 @@ use std::sync::Arc;
 
 use swash::FontRef;
 
+use crate::Glass;
 use crate::graphics::{Area, BezierPath, Cap, Color, Corners, Gradient, Transform};
 
 pub enum Command {
@@ -99,6 +100,15 @@ pub enum Command {
         path: BezierPath,
         transform: Transform,
         amount: f32,
+    },
+
+    // hyprland-shell patch: liquid glass over what the commands before it drew, faded by opacity
+    Glass {
+        area: Area,
+        radius: Corners,
+        transform: Transform,
+        glass: Glass,
+        opacity: f32,
     },
 
     // erases the rounded rectangle from what came before, strength 1 erases fully
