@@ -1,6 +1,6 @@
 //! Everything the user can change from the shell, saved as JSON so it survives restarts.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::PathBuf;
 use std::sync::Mutex;
@@ -196,6 +196,68 @@ impl WallpaperFit {
     }
 }
 
+/// Everything the bar can show, each of which can be switched off.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+pub enum BarItem {
+    Workspaces,
+    App,
+    Media,
+    Clock,
+    Tray,
+    Temperature,
+    Bluetooth,
+    Sound,
+    Network,
+    Battery,
+    Notifications,
+    Profile,
+    Power,
+}
+
+impl BarItem {
+    pub const LEFT: [BarItem; 3] = [BarItem::Workspaces, BarItem::App, BarItem::Media];
+    pub const MIDDLE: [BarItem; 1] = [BarItem::Clock];
+    /// From left to right, as the bar shows them.
+    pub const RIGHT: [BarItem; 9] = [
+        BarItem::Tray,
+        BarItem::Temperature,
+        BarItem::Bluetooth,
+        BarItem::Sound,
+        BarItem::Network,
+        BarItem::Battery,
+        BarItem::Notifications,
+        BarItem::Profile,
+        BarItem::Power,
+    ];
+
+    pub fn all() -> impl Iterator<Item = BarItem> {
+        Self::LEFT.into_iter().chain(Self::MIDDLE).chain(Self::RIGHT)
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            BarItem::Workspaces => "Workspaces",
+            BarItem::App => "Current app",
+            BarItem::Media => "Now playing",
+            BarItem::Clock => "Date and time",
+            BarItem::Tray => "Tray",
+            BarItem::Temperature => "CPU temperature",
+            BarItem::Bluetooth => "Bluetooth",
+            BarItem::Sound => "Sound",
+            BarItem::Network => "Network",
+            BarItem::Battery => "Battery",
+            BarItem::Notifications => "Notifications",
+            BarItem::Profile => "Profile",
+            BarItem::Power => "Power",
+        }
+    }
+
+    /// Its name in `config bar.<name>`: `workspaces`, `app`, `media`, and so on.
+    pub fn parse(text: &str) -> Option<Self> {
+        Self::all().find(|item| format!("{item:?}").eq_ignore_ascii_case(text))
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct BarSettings {
@@ -205,11 +267,29 @@ pub struct BarSettings {
     pub spacing: f32,
     /// Slide the bar down over a fullscreen app when the pointer touches the top edge.
     pub peek_fullscreen: bool,
+    /// The items switched off. Stored this way around, an item added by a later
+    /// version shows up by itself.
+    #[serde(deserialize_with = "readable_items")]
+    pub hidden: BTreeSet<BarItem>,
+}
+
+impl BarSettings {
+    pub fn shows(&self, item: BarItem) -> bool {
+        !self.hidden.contains(&item)
+    }
+
+    pub fn show(&mut self, item: BarItem, shown: bool) {
+        if shown {
+            self.hidden.remove(&item);
+        } else {
+            self.hidden.insert(item);
+        }
+    }
 }
 
 impl Default for BarSettings {
     fn default() -> Self {
-        Self { floating: false, spacing: 10.0, peek_fullscreen: true }
+        Self { floating: false, spacing: 10.0, peek_fullscreen: true, hidden: BTreeSet::new() }
     }
 }
 
@@ -314,6 +394,12 @@ fn readable_tiles<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<B
         .into_iter()
         .map(|(monitor, tiles)| (monitor, tiles.into_iter().filter_map(|tile| serde_json::from_value(tile).ok()).collect()))
         .collect())
+}
+
+/// Skips items only a newer build knows, which would otherwise reset the whole bar.
+fn readable_items<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<BTreeSet<BarItem>, D::Error> {
+    let raw = Vec::<serde_json::Value>::deserialize(deserializer)?;
+    Ok(raw.into_iter().filter_map(|item| serde_json::from_value(item).ok()).collect())
 }
 
 /// Reads a settings file. A value this version can't read resets only its own
@@ -562,8 +648,15 @@ impl Settings {
                 Settings::change(|settings| settings.wallpaper.fit = fit);
             }
             _ => {
-                return Err(String::from(
-                    "keys: bar.floating, bar.spacing, bar.peek, opacity, dark, style, desktop_tiles, lock.show_media, lock.clock_24h, wallpaper.fit",
+                if let Some(item) = key.strip_prefix("bar.").and_then(BarItem::parse) {
+                    let shown = flag()?;
+                    Settings::change(|settings| settings.bar.show(item, shown));
+                    return Ok(());
+                }
+                let items: Vec<String> = BarItem::all().map(|item| format!("bar.{item:?}").to_lowercase()).collect();
+                return Err(format!(
+                    "keys: bar.floating, bar.spacing, bar.peek, {}, opacity, dark, style, desktop_tiles, lock.show_media, lock.clock_24h, wallpaper.fit",
+                    items.join(", ")
                 ));
             }
         }
@@ -653,6 +746,37 @@ mod tests {
         let (settings, error) = parse("not json");
         assert!(error.is_some());
         assert_eq!(settings, Settings::default());
+    }
+
+    #[test]
+    fn bar_items_show_unless_hidden() {
+        // settings from before there were switches show everything
+        let (settings, error) = parse(r#"{"bar": {"floating": true}}"#);
+        assert!(error.is_none());
+        assert!(BarItem::all().all(|item| settings.bar.shows(item)));
+
+        // an unknown item resets neither the others nor the rest of the bar
+        let (mut settings, error) = parse(r#"{"bar": {"floating": true, "hidden": ["Sound", "Weather"]}}"#);
+        assert!(error.is_none());
+        assert!(settings.bar.floating);
+        assert_eq!(settings.bar.hidden, BTreeSet::from([BarItem::Sound]));
+
+        settings.bar.show(BarItem::Clock, false);
+        settings.bar.show(BarItem::Sound, true);
+        let (again, _) = parse(&serde_json::to_string(&settings).unwrap());
+        assert!(!again.bar.shows(BarItem::Clock) && again.bar.shows(BarItem::Sound));
+    }
+
+    #[test]
+    fn parses_bar_items() {
+        for item in BarItem::all() {
+            assert_eq!(BarItem::parse(&format!("{item:?}").to_lowercase()), Some(item));
+        }
+        assert_eq!(BarItem::all().count(), 13);
+        // these are settings of the bar itself
+        for key in ["floating", "spacing", "peek"] {
+            assert_eq!(BarItem::parse(key), None);
+        }
     }
 
     #[test]

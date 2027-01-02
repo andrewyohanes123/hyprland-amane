@@ -10,39 +10,41 @@ use super::{Anchor, BarMetrics, island_with, toggle};
 use crate::services::notif::NotificationState;
 use crate::services::thermal::{self, CpuTemp};
 use crate::services::ui_state::{Panel, Ui};
-use crate::settings::{BarPart, Part, Settings};
+use crate::settings::{BarItem, BarPart, BarSettings, Part, Settings};
 use crate::theme::{Colors, icons};
 use crate::ui;
 
 /// Right-side islands, laid out right to left so each popup knows its distance
 /// from the monitor's right edge.
-pub fn islands(t: &Colors, m: &BarMetrics, monitor: &Monitor) -> Vec<Box<dyn Widget>> {
+pub fn islands(t: &Colors, m: &BarMetrics, bar: &BarSettings, monitor: &Monitor) -> Vec<Box<dyn Widget>> {
     let mut reversed: Vec<Box<dyn Widget>> = Vec::new();
     let mut right = m.start();
+    let mut add = |island: Rectangle, right: &mut f32| {
+        *right += ui::width_of(&island) + m.gap;
+        reversed.push(Box::new(island));
+    };
 
-    let power = power(t, m, monitor, right);
-    right += ui::width_of(&power) + m.gap;
-    reversed.push(Box::new(power));
-
-    let profile = profile(t, m, monitor);
-    right += ui::width_of(&profile) + m.gap;
-    reversed.push(Box::new(profile));
-
-    let bell = notifications(t, m, monitor, right);
-    right += ui::width_of(&bell) + m.gap;
-    reversed.push(Box::new(bell));
-
-    let status = status(t, m, monitor, right);
-    right += ui::width_of(&status) + m.gap;
-    reversed.push(Box::new(status));
-
-    if let Some(temperature) = temperature(t, m) {
-        right += ui::width_of(&temperature) + m.gap;
-        reversed.push(Box::new(temperature));
+    if bar.shows(BarItem::Power) {
+        add(power(t, m, monitor, right), &mut right);
     }
-
-    if let Some(tray) = crate::tray::bar_island(t, m, monitor, right) {
-        reversed.push(Box::new(tray));
+    if bar.shows(BarItem::Profile) {
+        add(profile(t, m, monitor), &mut right);
+    }
+    if bar.shows(BarItem::Notifications) {
+        add(notifications(t, m, monitor, right), &mut right);
+    }
+    if let Some(status) = status(t, m, bar, monitor, right) {
+        add(status, &mut right);
+    }
+    if bar.shows(BarItem::Temperature)
+        && let Some(temperature) = temperature(t, m)
+    {
+        add(temperature, &mut right);
+    }
+    if bar.shows(BarItem::Tray)
+        && let Some(tray) = crate::tray::bar_island(t, m, monitor, right)
+    {
+        add(tray, &mut right);
     }
 
     reversed.reverse();
@@ -160,8 +162,9 @@ fn notifications(t: &Colors, m: &BarMetrics, monitor: &Monitor, right: f32) -> R
     ui::interactive(rect, &key, fill, t.on_surface)
 }
 
-/// Bluetooth, sound, network and battery, each its own button inside one island.
-fn status(t: &Colors, m: &BarMetrics, monitor: &Monitor, right: f32) -> Rectangle {
+/// Bluetooth, sound, network and battery, each its own button inside one island;
+/// nothing when all of them are switched off.
+fn status(t: &Colors, m: &BarMetrics, bar: &BarSettings, monitor: &Monitor, right: f32) -> Option<Rectangle> {
     let name = monitor.name.clone();
     let ui_state = Ui::read();
     let open = |panel: &Panel| ui_state.is_open(panel, &name);
@@ -178,7 +181,7 @@ fn status(t: &Colors, m: &BarMetrics, monitor: &Monitor, right: f32) -> Rectangl
     let mut items: Vec<Item> = Vec::new();
 
     let bluetooth = Bluetooth::read();
-    if bluetooth.available() {
+    if bar.shows(BarItem::Bluetooth) && bluetooth.available() {
         let connected = bluetooth.devices().iter().find(|device| device.connected());
         let codepoint = if !bluetooth.powered() {
             icons::BLUETOOTH_DISABLED
@@ -198,36 +201,40 @@ fn status(t: &Colors, m: &BarMetrics, monitor: &Monitor, right: f32) -> Rectangl
     }
     drop(bluetooth);
 
-    let audio = Audio::read();
-    let codepoint = icons::volume(audio.muted(), audio.volume());
-    drop(audio);
-    let color = if open(&Panel::Sound) { t.on_secondary_container } else { t.on_surface };
-    items.push(Item {
-        panel: Panel::Sound,
-        content: Box::new(ui::icon(codepoint, 19.0, color)),
-        width: 19.0,
-        scroll: Some(|scroll| {
-            let current = i32::from(Audio::read().volume());
-            let step = if scroll.y < 0.0 { 5 } else { -5 };
-            Audio::set_volume((current + step).clamp(0, 100) as u8);
-        }),
-        middle: Some(Audio::toggle_mute),
-    });
+    if bar.shows(BarItem::Sound) {
+        let audio = Audio::read();
+        let codepoint = icons::volume(audio.muted(), audio.volume());
+        drop(audio);
+        let color = if open(&Panel::Sound) { t.on_secondary_container } else { t.on_surface };
+        items.push(Item {
+            panel: Panel::Sound,
+            content: Box::new(ui::icon(codepoint, 19.0, color)),
+            width: 19.0,
+            scroll: Some(|scroll| {
+                let current = i32::from(Audio::read().volume());
+                let step = if scroll.y < 0.0 { 5 } else { -5 };
+                Audio::set_volume((current + step).clamp(0, 100) as u8);
+            }),
+            middle: Some(Audio::toggle_mute),
+        });
+    }
 
-    let network = Network::read();
-    let codepoint = icons::network(network.link(), network.strength(), network.wifi_enabled());
-    drop(network);
-    let color = if open(&Panel::Network) { t.on_secondary_container } else { t.on_surface };
-    items.push(Item {
-        panel: Panel::Network,
-        content: Box::new(ui::icon(codepoint, 19.0, color)),
-        width: 19.0,
-        scroll: None,
-        middle: None,
-    });
+    if bar.shows(BarItem::Network) {
+        let network = Network::read();
+        let codepoint = icons::network(network.link(), network.strength(), network.wifi_enabled());
+        drop(network);
+        let color = if open(&Panel::Network) { t.on_secondary_container } else { t.on_surface };
+        items.push(Item {
+            panel: Panel::Network,
+            content: Box::new(ui::icon(codepoint, 19.0, color)),
+            width: 19.0,
+            scroll: None,
+            middle: None,
+        });
+    }
 
     let battery = Battery::read();
-    if battery.present() {
+    if bar.shows(BarItem::Battery) && battery.present() {
         let percent = battery.percent();
         let charging = battery.charging() || battery.full();
         let color = if open(&Panel::Battery) {
@@ -248,6 +255,10 @@ fn status(t: &Colors, m: &BarMetrics, monitor: &Monitor, right: f32) -> Rectangl
         items.push(Item { panel: Panel::Battery, content: Box::new(content), width, scroll: None, middle: None });
     }
     drop(battery);
+
+    if items.is_empty() {
+        return None;
+    }
 
     // every item's button is 30 tall with 6 on each side of its content
     let pad = m.inner_gap.max(6.0);
@@ -287,7 +298,7 @@ fn status(t: &Colors, m: &BarMetrics, monitor: &Monitor, right: f32) -> Rectangl
 
     let _ = total;
     let row = Row::new(built.into_iter().map(|(_, widget)| widget).collect()).align(Center);
-    island_with(t, m, row, 3.0)
+    Some(island_with(t, m, row, 3.0))
 }
 
 fn battery_icon(percent: u8) -> char {

@@ -16,7 +16,7 @@ use amane::{
 
 use crate::services::clock::{CalendarPage, Clock};
 use crate::services::ui_state::{Panel, Ui};
-use crate::settings::{BarPart, BarSettings, Part};
+use crate::settings::{BarItem, BarPart, BarSettings, Part};
 use crate::theme::{Colors, Theme, alpha};
 use crate::ui;
 use crate::ui::glass::Kind;
@@ -109,29 +109,30 @@ pub fn view(monitor: &Monitor) -> LayerWindow {
 /// Everything the bar draws, filling its window: docked or floating, with the gap
 /// around a floating bar. The peek window over fullscreen apps draws it too.
 fn content(t: &Colors, m: &BarMetrics, monitor: &Monitor) -> Rectangle {
-    let left = Row::new(left::islands(t, m, monitor)).gap(m.gap).align(Center);
-    let right = Row::new(right::islands(t, m, monitor)).gap(m.gap).align(Center);
-    let clock = clock(t, m, &monitor.name);
+    let bar = Part::<BarPart>::read().0.bar.clone();
+    let left = left::islands(t, m, &bar, monitor);
+    let right = right::islands(t, m, &bar, monitor);
+    let clock = bar.shows(BarItem::Clock).then(|| clock(t, m, &monitor.name));
+    let row = |islands: Vec<Box<dyn Widget>>| Row::new(islands).gap(m.gap).align(Center);
 
     let content: Box<dyn Widget> = if m.floating {
-        // three floating islands: left, center and right, each on its own surface
-        let (start, end) = (section(t, m, left), section(t, m, right));
-        let sides = Row::new(children![start, ui::grow(), end]).width(Parent).align(Center);
-        let middle = Rectangle::new()
-            .width(Parent)
-            .height(m.bar)
-            .align_child(Center, Center)
-            .child(section(t, m, clock));
-        Box::new(Stack::new(children![sides, middle]).width(Parent).height(m.bar))
+        // three floating islands: left, center and right, each on its own surface,
+        // or none when every item in it is switched off
+        let side = |islands: Vec<Box<dyn Widget>>| if islands.is_empty() { ui::space(0.0, m.bar) } else { section(t, m, row(islands)) };
+        let sides = Row::new(children![side(left), ui::grow(), side(right)]).width(Parent).align(Center);
+        let mut layers = children![sides];
+        if let Some(clock) = clock {
+            let middle = Rectangle::new().width(Parent).height(m.bar).align_child(Center, Center);
+            layers.push(Box::new(middle.child(section(t, m, clock))));
+        }
+        Box::new(Stack::new(layers).width(Parent).height(m.bar))
     } else {
-        let sides = Row::new(children![left, ui::grow(), right]).width(Parent).align(Center);
-        let middle = Rectangle::new().width(Parent).height(Parent).align_child(Center, Center).child(clock);
-        let content = Stack::new(children![
-            Rectangle::new().width(Parent).height(Parent).align_child(Center, Center).child(sides),
-            middle,
-        ])
-        .width(Parent)
-        .height(Parent);
+        let sides = Row::new(children![row(left), ui::grow(), row(right)]).width(Parent).align(Center);
+        let mut layers = children![Rectangle::new().width(Parent).height(Parent).align_child(Center, Center).child(sides)];
+        if let Some(clock) = clock {
+            layers.push(Box::new(Rectangle::new().width(Parent).height(Parent).align_child(Center, Center).child(clock)));
+        }
+        let content = Stack::new(layers).width(Parent).height(Parent);
         let bar = Rectangle::new()
             .width(Parent)
             .height(m.bar)

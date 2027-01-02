@@ -14,6 +14,7 @@ use crate::services::apps_index::AppIndex;
 use crate::services::hypr::Hypr;
 use crate::services::now_playing::NowPlaying;
 use crate::services::ui_state::{Panel, Ui};
+use crate::settings::{BarItem, BarSettings};
 use crate::theme::{Colors, icons};
 use crate::ui;
 
@@ -31,19 +32,25 @@ thread_local! {
     static PILLS: RefCell<HashMap<String, Pill>> = RefCell::new(HashMap::new());
 }
 
-pub fn islands(t: &Colors, m: &BarMetrics, monitor: &Monitor) -> Vec<Box<dyn Widget>> {
+pub fn islands(t: &Colors, m: &BarMetrics, bar: &BarSettings, monitor: &Monitor) -> Vec<Box<dyn Widget>> {
     let mut islands: Vec<Box<dyn Widget>> = Vec::new();
     let mut x = m.start();
 
-    let workspaces = workspaces(t, m, monitor);
-    x += ui::width_of(&workspaces) + m.gap;
-    islands.push(Box::new(workspaces));
+    if bar.shows(BarItem::Workspaces) {
+        let workspaces = workspaces(t, m, monitor);
+        x += ui::width_of(&workspaces) + m.gap;
+        islands.push(Box::new(workspaces));
+    }
 
-    let app = focused_app(t, m, monitor);
-    x += ui::width_of(&app) + m.gap;
-    islands.push(Box::new(app));
+    if bar.shows(BarItem::App) {
+        let app = focused_app(t, m, monitor);
+        x += ui::width_of(&app) + m.gap;
+        islands.push(Box::new(app));
+    }
 
-    if let Some(media) = spotify(t, m, monitor, x) {
+    if bar.shows(BarItem::Media)
+        && let Some(media) = spotify(t, m, monitor, x)
+    {
         islands.push(Box::new(media));
     }
 

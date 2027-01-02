@@ -11,7 +11,7 @@ A Material You desktop shell for Hyprland, built on [amane](https://github.com/M
 - **Desktop tiles** for CPU (with temperature), RAM, disk usage, disk I/O, network, now playing and power (performance mode, reboot and shut down). Drag a tile to move it: it follows the pointer and the others make room. Right-click a tile to resize it (Small, Medium, Wide, Large) or remove it; Settings → Desktop turns each kind on or off, and its widget layout editor arranges every screen by clicking instead of dragging, or copies one screen's layout to all.
 - **Wallpaper** (replaces hyprpaper): one image for every monitor, with optional per-monitor images, Fill/Fit/Stretch, and a crossfade. The color theme follows the wallpaper.
 - **Lock screen** in the style of Windows 11: a big clock with now playing, then a sign-in view with blur, your avatar and a password field. Passwords are checked with PAM's `login` policy.
-- **Shell Settings** window (`msg settings`, the gear in the notification center, or "Shell Settings" in the launcher). It covers your profile (picture and display name, shown on the bar, the session dialog and the lock screen), the color scheme, transparency (applied everywhere), the bar style (floating or docked) and spacing, wallpapers, the lock screen, and desktop tiles.
+- **Shell Settings** window (`msg settings`, the gear in the notification center, or "Shell Settings" in the launcher). It covers your profile (picture and display name, shown on the bar, the session dialog and the lock screen), the color scheme, transparency (applied everywhere), the bar style (floating or docked), spacing and a switch for each of its items, wallpapers, the lock screen, and desktop tiles.
 
 ## Requirements
 
@@ -47,7 +47,7 @@ amane is a pinned git dependency. Its CLI can't add other crates, so this projec
 | `tray`, `tray-menu <n>` | list tray items, open item *n*'s menu |
 | `settings [profile\|appearance\|bar\|wallpaper\|lock\|desktop\|close]` | open the settings window (on a page), or close it |
 | `tile add\|remove <cpu\|memory\|disk\|diskio\|network\|nowplaying\|power>` | put a tile on every monitor (first free cell), or take it off |
-| `config <key> <value>` | `bar.floating`, `bar.spacing` (4 to 20), `bar.peek` (the bar over fullscreen apps), `opacity` (0.4 to 1), `dark`, `desktop_tiles`, `lock.show_media`, `lock.clock_24h`, `wallpaper.fit` |
+| `config <key> <value>` | `bar.floating`, `bar.spacing` (4 to 20), `bar.peek` (the bar over fullscreen apps), `bar.<item>` to show or hide an item (`workspaces`, `app`, `media`, `clock`, `tray`, `temperature`, `bluetooth`, `sound`, `network`, `battery`, `notifications`, `profile`, `power`), `opacity` (0.4 to 1), `dark`, `desktop_tiles`, `lock.show_media`, `lock.clock_24h`, `wallpaper.fit` |
 | `wallpaper <path> [monitor]` | set the wallpaper for every monitor, or for one |
 | `lock` | lock the session |
 | `lock-preview [clock\|signin]` | show the lock screen without locking; it checks your password but never unlocks anything |

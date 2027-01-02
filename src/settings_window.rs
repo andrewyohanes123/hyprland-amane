@@ -13,7 +13,7 @@ use amane::{
 use crate::services::hypr::Hypr;
 use crate::services::ui_state::{Panel, Ui};
 use crate::services::wallpapers::Wallpapers;
-use crate::settings::{Settings, Style, ThemeSource, TileKind, WallpaperFit};
+use crate::settings::{BarItem, Settings, Style, ThemeSource, TileKind, WallpaperFit};
 use crate::theme::{Colors, Theme, icons};
 use crate::ui;
 use crate::wallpaper;
@@ -388,6 +388,36 @@ fn apply_hex(text: &str) {
     TextInput::set_text("settings:hex", "");
 }
 
+/// A switch for each of these bar items.
+fn bar_items(t: &Colors, title: &str, width: f32, items: &[BarItem]) -> Rectangle {
+    let shown = Settings::read().bar.clone();
+    let rows = items
+        .iter()
+        .map(|&item| {
+            let detail = match item {
+                BarItem::Workspaces => "The workspaces on that screen; scroll to switch",
+                BarItem::App => "The app and window title on that screen",
+                BarItem::Media => "Only while a player is open",
+                BarItem::Clock => "Opens the calendar",
+                BarItem::Tray => "Icons of apps running in the background",
+                BarItem::Temperature => "Only when there is a sensor",
+                BarItem::Bluetooth => "Only when there is an adapter",
+                BarItem::Sound => "Volume and devices; scroll to change the volume",
+                BarItem::Network => "Adapters and Wi-Fi",
+                BarItem::Battery => "Only on computers with a battery",
+                BarItem::Notifications => "Opens the notification center",
+                BarItem::Profile => "Your picture and name; opens the session dialog",
+                BarItem::Power => "Performance mode, reboot and shut down",
+            };
+            let switch = ui::switch(&format!("settings:bar:{item:?}"), shown.shows(item), t, move |on| {
+                Settings::change(move |settings| settings.bar.show(item, on))
+            });
+            Box::new(setting(t, item.label(), detail, width - 40.0, Box::new(switch))) as Box<dyn Widget>
+        })
+        .collect();
+    group(t, title, width, rows)
+}
+
 fn bar(t: &Colors, width: f32) -> Column {
     let inner = width - 40.0;
     let settings = Settings::read().clone();
@@ -431,6 +461,9 @@ fn bar(t: &Colors, width: f32) -> Column {
             Box::new(ui::text("Room between and inside the bar's items. The bar updates when you let go.", 13.0, t.on_surface_variant)),
             Box::new(slider),
         ])),
+        Box::new(bar_items(t, "Left side", width, &BarItem::LEFT)),
+        Box::new(bar_items(t, "Middle", width, &BarItem::MIDDLE)),
+        Box::new(bar_items(t, "Right side", width, &BarItem::RIGHT)),
     ])
     .gap(16.0)
 }
