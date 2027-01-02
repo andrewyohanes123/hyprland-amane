@@ -142,9 +142,13 @@ impl Service for AudioDevices {
 
     // `pactl subscribe` prints a line per change; changes come in bursts, so they're batched
     fn listen() {
-        *AudioDevices::write() = Self::query();
-
         loop {
+            // also after the sound server was gone, as it reports no change for coming back
+            let next = Self::query();
+            if *AudioDevices::read() != next {
+                *AudioDevices::write() = next;
+            }
+
             let (sender, receiver) = std::sync::mpsc::channel::<()>();
             thread::spawn(move || {
                 for line in amane::lines("pactl subscribe") {

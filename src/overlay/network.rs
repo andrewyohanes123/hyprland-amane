@@ -64,7 +64,7 @@ pub fn card(t: &Colors) -> Rectangle {
 
     body.push(Box::new(ui::section("Adapters", t)));
     if info.adapters.is_empty() {
-        body.push(Box::new(ui::text("Reading adapters…", 13.0, t.on_surface_variant)));
+        body.push(Box::new(ui::text(info.problem.unwrap_or("Reading adapters…"), 13.0, t.on_surface_variant).wrap().max_lines(3)));
     }
     for adapter in &info.adapters {
         body.push(Box::new(adapter_row(t, adapter, info.expanded.as_deref() == Some(adapter.device.as_str()))));

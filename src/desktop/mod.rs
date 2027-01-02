@@ -1,5 +1,5 @@
-//! Desktop tiles: CPU, memory, disk usage, disk I/O, network and now playing on a
-//! Metro-style grid, one grid per monitor, under every window. Right-click a tile to
+//! Desktop tiles: CPU, memory, disk usage, disk I/O, network, now playing and power on
+//! a Metro-style grid, one grid per monitor, under every window. Right-click a tile to
 //! resize or remove it, drag it to move it; the layout is saved per monitor. Only the
 //! tiles take the pointer, the rest of the desktop stays click-through.
 //!
@@ -30,9 +30,12 @@ use amane::{
     Stack, Text, Widget, Zone, children, shapes,
 };
 
+use crate::overlay::{battery, power_menu};
 use crate::services::now_playing::NowPlaying;
+use crate::services::power::Power;
 use crate::services::sysstats::{SysStats, bytes};
 use crate::services::thermal;
+use crate::services::ui_state::{Panel, Ui};
 use crate::settings::{DesktopPart, Part, Settings, TileConfig, TileKind, TileSize};
 use crate::theme::{Colors, Theme, alpha, icons};
 use crate::ui;
@@ -198,7 +201,7 @@ pub fn remove_tile(kind: TileKind) -> String {
 
 /// `tile add|remove <kind>`.
 pub fn ipc(arguments: &[String]) -> String {
-    let usage = || String::from("usage: tile <add|remove> <cpu|memory|disk|diskio|network|nowplaying>");
+    let usage = || String::from("usage: tile <add|remove> <cpu|memory|disk|diskio|network|nowplaying|power>");
     let Some(kind) = arguments.get(1).and_then(|name| TileKind::parse(name)) else {
         return usage();
     };
@@ -281,7 +284,7 @@ fn drag_ended(monitor: &str, index: usize) {
 }
 
 /// A click handler for a button inside a tile, which ignores the release ending a drag.
-fn control(action: fn()) -> impl Fn(Button) + 'static {
+fn control(action: impl Fn() + 'static) -> impl Fn(Button) + 'static {
     move |button| {
         if button == Button::Left && !DRAG_ENDED.swap(false, Ordering::Relaxed) {
             action();
@@ -553,6 +556,7 @@ fn frame(t: &Colors, tile: &TileConfig, stats: &SysStats, monitor: &Monitor, hel
         TileKind::DiskIo => disk_io(t, tile.size, stats, inner),
         TileKind::Network => network(t, tile.size, stats, inner),
         TileKind::NowPlaying => now_playing(t, tile.size, &monitor.name, inner),
+        TileKind::Power => power(t, tile.size, &monitor.name, inner),
     };
 
     if t.look.glass() {
@@ -1103,6 +1107,83 @@ fn now_playing(t: &Colors, size: TileSize, monitor: &str, (width, height): (f32,
             )
         }
     }
+}
+
+/// A button in the power tile: an icon, and a label where there is room for one.
+fn power_button(key: &str, (codepoint, label): (char, Option<&str>), (width, height): (f32, f32), (fill, content): (Color, Color), action: impl Fn() + 'static) -> Rectangle {
+    let mut parts = children![ui::icon(codepoint, 20.0, content)];
+    if let Some(label) = label {
+        parts.push(Box::new(ui::strong(label, 13.0, content)));
+    }
+    let rect = Rectangle::new()
+        .width(width)
+        .height(height)
+        .radius((height / 2.0).min(20.0))
+        .align_child(Center, Center)
+        .on_click(control(action))
+        .child(Row::new(parts).gap(8.0).align(Center));
+    ui::interactive(rect, key, fill, content)
+}
+
+/// The performance mode, reboot and shut down, which ask for a second click. A small
+/// tile only has room for a button that opens the power card.
+fn power(t: &Colors, size: TileSize, monitor: &str, (width, height): (f32, f32)) -> Box<dyn Widget> {
+    let place = format!("tile:power:{monitor}");
+    if size == TileSize::Small {
+        let monitor = monitor.to_string();
+        let open = control(move || Ui::toggle(Panel::PowerMenu, &monitor));
+        return Box::new(ui::icon_button(&place, icons::POWER_SETTINGS_NEW, width, Color::TRANSPARENT, t.primary, open));
+    }
+
+    let medium = size == TileSize::Medium;
+    let large = size == TileSize::Large;
+    let gap = 8.0;
+    let armed = power_menu::Armed::at(&place);
+    let power = Power::read().clone();
+    let modes = battery::modes(&power);
+
+    // a medium tile's buttons have no labels, so its header asks the question
+    let label = match armed {
+        Some(index) if medium => format!("{}?", power_menu::ACTIONS[index].1),
+        _ => String::from("Power"),
+    };
+    let mode = modes.iter().find(|(name, _, _)| *name == power.profile).map_or("", |(_, _, label)| *label);
+    let header = header(t, icons::POWER_SETTINGS_NEW, &label, if medium { String::new() } else { mode.to_string() }, width);
+
+    let (mode_height, action_height) = if large { (52.0, 64.0) } else { (40.0, 44.0) };
+    let modes: Box<dyn Widget> = if power.profiles_available {
+        let count = modes.len().max(1) as f32;
+        let mode_width = if large { width } else { (width - gap * (count - 1.0)) / count };
+        let buttons: Vec<Box<dyn Widget>> = modes
+            .into_iter()
+            .map(|(name, codepoint, label)| {
+                let colors = if name == power.profile { (t.secondary_container, t.on_secondary_container) } else { (t.surface_container_high, t.on_surface) };
+                let button = power_button(&format!("{place}:{name}"), (codepoint, large.then_some(label)), (mode_width, mode_height), colors, move || Power::set_profile(name));
+                Box::new(button) as Box<dyn Widget>
+            })
+            .collect();
+        if large { Box::new(Column::new(buttons).gap(gap)) } else { Box::new(Row::new(buttons).gap(gap)) }
+    } else {
+        let hint = if medium { "No power modes" } else { "power-profiles-daemon isn't running" };
+        Box::new(line(ui::text(hint, 12.0, t.on_surface_variant), width, mode_height))
+    };
+
+    let action_width = (width - gap) / 2.0;
+    let actions: Vec<Box<dyn Widget>> = power_menu::ACTIONS
+        .iter()
+        .enumerate()
+        .map(|(index, (codepoint, label, _))| {
+            let asking = armed == Some(index);
+            let colors = if asking { (t.error_container, t.on_error_container) } else { (t.surface_container_high, t.on_surface) };
+            let label = if asking { "Confirm?" } else { *label };
+            let at = place.clone();
+            let button = power_button(&format!("{place}:{index}"), (*codepoint, (!medium).then_some(label)), (action_width, action_height), colors, move || power_menu::press(&at, index));
+            Box::new(button) as Box<dyn Widget>
+        })
+        .collect();
+
+    let body = Column::new(vec![Box::new(header) as Box<dyn Widget>, modes, Box::new(Row::new(actions).gap(gap))]).gap(10.0);
+    Box::new(Rectangle::new().width(width).height(height).align_child(Center, Center).child(body))
 }
 
 #[cfg(test)]

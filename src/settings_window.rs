@@ -663,6 +663,7 @@ fn desktop(t: &Colors, width: f32) -> Column {
                 TileKind::DiskIo => "Disk reads and writes per second",
                 TileKind::Network => "Connection, download and upload speed",
                 TileKind::NowPlaying => "Spotify first, otherwise any open player",
+                TileKind::Power => "Performance mode, reboot and shut down",
             };
             let switch = ui::switch(&format!("settings:tile:{kind:?}"), crate::desktop::shows(kind), t, move |on| {
                 if on {

@@ -5,7 +5,7 @@
 //! (`Zone::Respect` keeps the window out of the bar's reserved strip), full-screen
 //! overlays cover everything. A click on the backdrop or Escape closes whatever is open.
 
-mod battery;
+pub mod battery;
 mod bluetooth;
 mod calendar;
 mod clipboard;
@@ -14,7 +14,7 @@ mod launcher;
 mod media;
 mod network;
 pub mod power;
-mod power_menu;
+pub mod power_menu;
 mod sound;
 
 use std::cell::RefCell;

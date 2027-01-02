@@ -42,6 +42,8 @@ pub struct NetInfo {
     /// Which adapter's details are expanded in the card.
     pub expanded: Option<String>,
     pub radios_off: bool,
+    /// Why there are no adapters to show, when nmcli can't say.
+    pub problem: Option<&'static str>,
 }
 
 impl NetInfo {
@@ -58,9 +60,19 @@ impl NetInfo {
         }
 
         let radios = amane::output("nmcli -t radio all");
-        let radios_off = !radios.contains("enabled");
+        let radios_off = !radios.is_empty() && !radios.contains("enabled");
 
-        Self { adapters, expanded, radios_off }
+        let problem = adapters.is_empty().then(|| {
+            if amane::output("command -v nmcli").is_empty() {
+                "nmcli is missing. Install networkmanager to see and switch adapters."
+            } else if amane::output("nmcli -t -f RUNNING general") != "running" {
+                "NetworkManager isn't running. Start NetworkManager.service to see adapters."
+            } else {
+                "No network adapters found."
+            }
+        });
+
+        Self { adapters, expanded, radios_off, problem }
     }
 
     pub fn toggle_expanded(device: &str) {
@@ -152,12 +164,13 @@ impl Service for NetInfo {
                 let next = Self::query(expanded);
                 let changed = {
                     let current = NetInfo::read();
-                    current.adapters != next.adapters || current.radios_off != next.radios_off
+                    current.adapters != next.adapters || current.radios_off != next.radios_off || current.problem != next.problem
                 };
                 if changed {
                     let mut info = NetInfo::write();
                     info.adapters = next.adapters;
                     info.radios_off = next.radios_off;
+                    info.problem = next.problem;
                 }
             }
             thread::sleep(Duration::from_millis(if open { 1500 } else { 500 }));

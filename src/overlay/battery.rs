@@ -73,6 +73,15 @@ pub fn card(t: &Colors) -> Rectangle {
     ui::card(t, WIDTH, Column::new(body).gap(12.0).width(INNER))
 }
 
+/// The modes this computer offers: profile name, icon and label.
+pub fn modes(power: &Power) -> Vec<(&'static str, char, &'static str)> {
+    PROFILES
+        .iter()
+        .copied()
+        .filter(|(name, _, _)| power.profiles.is_empty() || power.profiles.iter().any(|profile| profile == name))
+        .collect()
+}
+
 /// The power mode as a segmented button, or a hint when there is no daemon to ask.
 /// The power card shows it too, for computers without a battery.
 pub fn mode_switcher(t: &Colors, key: &str, width: f32) -> Box<dyn Widget> {
@@ -89,11 +98,7 @@ pub fn mode_switcher(t: &Colors, key: &str, width: f32) -> Box<dyn Widget> {
         );
     }
 
-    let options: Vec<(&str, char, &str)> = PROFILES
-        .iter()
-        .copied()
-        .filter(|(name, _, _)| power.profiles.is_empty() || power.profiles.iter().any(|profile| profile == name))
-        .collect();
+    let options = modes(&power);
     let selected = options.iter().position(|(name, _, _)| *name == power.profile).unwrap_or(0);
     let labels: Vec<(Option<char>, &str)> = options.iter().map(|(_, icon, label)| (Some(*icon), *label)).collect();
     let names: Vec<String> = options.iter().map(|(name, _, _)| name.to_string()).collect();

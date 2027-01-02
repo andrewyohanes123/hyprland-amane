@@ -135,10 +135,12 @@ pub enum TileKind {
     DiskIo,
     Network,
     NowPlaying,
+    Power,
 }
 
 impl TileKind {
-    pub const ALL: [TileKind; 6] = [TileKind::Cpu, TileKind::Memory, TileKind::Disk, TileKind::DiskIo, TileKind::Network, TileKind::NowPlaying];
+    pub const ALL: [TileKind; 7] =
+        [TileKind::Cpu, TileKind::Memory, TileKind::Disk, TileKind::DiskIo, TileKind::Network, TileKind::NowPlaying, TileKind::Power];
 
     pub fn label(self) -> &'static str {
         match self {
@@ -148,10 +150,11 @@ impl TileKind {
             TileKind::DiskIo => "Disk I/O",
             TileKind::Network => "Network",
             TileKind::NowPlaying => "Now playing",
+            TileKind::Power => "Power",
         }
     }
 
-    /// `cpu`, `memory`, `disk`, `diskio`, `network`, `nowplaying`; also the labels.
+    /// `cpu`, `memory`, `disk`, `diskio`, `network`, `nowplaying`, `power`; also the labels.
     pub fn parse(text: &str) -> Option<Self> {
         let wanted = text.to_lowercase().replace(['-', '_', ' ', '/'], "");
         Self::ALL.into_iter().find(|kind| {

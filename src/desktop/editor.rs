@@ -318,6 +318,7 @@ fn icon(kind: TileKind) -> char {
         TileKind::DiskIo => icons::SWAP_VERT,
         TileKind::Network => icons::LAN,
         TileKind::NowPlaying => icons::MUSIC_NOTE,
+        TileKind::Power => icons::POWER_SETTINGS_NEW,
     }
 }
 

@@ -32,6 +32,10 @@ pub fn card(t: &Colors) -> Rectangle {
     body.push(Box::new(ui::volume_row(t, INNER, "sound:out", output_icon, muted, volume, Audio::toggle_mute, |value| {
         Audio::set_volume((value * 100.0).round() as u8)
     })));
+    if devices.outputs.is_empty() {
+        let hint = "No sound server answers. Check that pipewire-pulse is installed and running.";
+        body.push(Box::new(ui::text(hint, 13.0, t.on_surface_variant).wrap().max_lines(3)));
+    }
     for device in &devices.outputs {
         body.push(Box::new(device_row(t, device, true)));
     }
