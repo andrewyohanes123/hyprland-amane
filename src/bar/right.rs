@@ -1,5 +1,5 @@
-//! Right side of the bar: tray, CPU temperature, status indicators, notifications
-//! and power.
+//! Right side of the bar: tray, CPU temperature, status indicators, notifications,
+//! the profile and power.
 
 use amane::{
     Audio, Battery, Bluetooth, Button, Center, Color, Full, Monitor, Network, Notifications,
@@ -20,9 +20,13 @@ pub fn islands(t: &Colors, m: &BarMetrics, monitor: &Monitor) -> Vec<Box<dyn Wid
     let mut reversed: Vec<Box<dyn Widget>> = Vec::new();
     let mut right = m.start();
 
-    let power = power(t, m, monitor);
+    let power = power(t, m, monitor, right);
     right += ui::width_of(&power) + m.gap;
     reversed.push(Box::new(power));
+
+    let profile = profile(t, m, monitor);
+    right += ui::width_of(&profile) + m.gap;
+    reversed.push(Box::new(profile));
 
     let bell = notifications(t, m, monitor, right);
     right += ui::width_of(&bell) + m.gap;
@@ -45,9 +49,26 @@ pub fn islands(t: &Colors, m: &BarMetrics, monitor: &Monitor) -> Vec<Box<dyn Wid
     reversed
 }
 
-/// Who is signed in, where the power button was: picture, name and login name.
-/// Opens the session dialog (lock, log out, suspend, reboot, shut down).
-fn power(t: &Colors, m: &BarMetrics, monitor: &Monitor) -> Rectangle {
+/// The power button: opens the card with the performance mode, reboot and shut down.
+fn power(t: &Colors, m: &BarMetrics, monitor: &Monitor, right: f32) -> Rectangle {
+    let open = Ui::read().is_open(&Panel::PowerMenu, &monitor.name);
+    let (fill, content) = if open { (t.secondary_container, t.on_secondary_container) } else { (super::island_fill(t), t.on_surface) };
+
+    let key = format!("bar:power-menu:{}", monitor.name);
+    let monitor = monitor.name.clone();
+    let rect = Rectangle::new()
+        .width(m.island)
+        .height(m.island)
+        .radius(Full)
+        .align_child(Center, Center)
+        .on_click(move |_| toggle(Panel::PowerMenu, &monitor, Anchor::Right(right)))
+        .child(ui::icon(icons::POWER_SETTINGS_NEW, 20.0, content));
+    ui::interactive(rect, &key, fill, t.on_surface)
+}
+
+/// Who is signed in: picture, name and login name. Opens the session dialog (lock,
+/// log out, suspend, hibernate, reboot, shut down).
+fn profile(t: &Colors, m: &BarMetrics, monitor: &Monitor) -> Rectangle {
     let profile = Part::<BarPart>::read().0.profile.clone();
     let open = Ui::read().is_open(&Panel::Power, &monitor.name);
 

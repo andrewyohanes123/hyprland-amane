@@ -68,22 +68,17 @@ pub fn card(t: &Colors) -> Rectangle {
     }
 
     body.push(Box::new(ui::section("Power mode", t)));
-    if power.profiles_available {
-        let options: Vec<(&str, char, &str)> = PROFILES
-            .iter()
-            .copied()
-            .filter(|(name, _, _)| power.profiles.is_empty() || power.profiles.iter().any(|profile| profile == name))
-            .collect();
-        let selected = options.iter().position(|(name, _, _)| *name == power.profile).unwrap_or(0);
-        let labels: Vec<(Option<char>, &str)> = options.iter().map(|(_, icon, label)| (Some(*icon), *label)).collect();
-        let names: Vec<String> = options.iter().map(|(name, _, _)| name.to_string()).collect();
-        body.push(Box::new(ui::segmented("battery:profile", &labels, selected, INNER, t, move |index| {
-            if let Some(name) = names.get(index) {
-                Power::set_profile(name);
-            }
-        })));
-    } else {
-        body.push(Box::new(
+    body.push(mode_switcher(t, "battery:profile", INNER));
+
+    ui::card(t, WIDTH, Column::new(body).gap(12.0).width(INNER))
+}
+
+/// The power mode as a segmented button, or a hint when there is no daemon to ask.
+/// The power card shows it too, for computers without a battery.
+pub fn mode_switcher(t: &Colors, key: &str, width: f32) -> Box<dyn Widget> {
+    let power = Power::read().clone();
+    if !power.profiles_available {
+        return Box::new(
             ui::text(
                 "power-profiles-daemon isn't running. Install and enable it to switch power modes.",
                 13.0,
@@ -91,8 +86,20 @@ pub fn card(t: &Colors) -> Rectangle {
             )
             .wrap()
             .max_lines(3),
-        ));
+        );
     }
 
-    ui::card(t, WIDTH, Column::new(body).gap(12.0).width(INNER))
+    let options: Vec<(&str, char, &str)> = PROFILES
+        .iter()
+        .copied()
+        .filter(|(name, _, _)| power.profiles.is_empty() || power.profiles.iter().any(|profile| profile == name))
+        .collect();
+    let selected = options.iter().position(|(name, _, _)| *name == power.profile).unwrap_or(0);
+    let labels: Vec<(Option<char>, &str)> = options.iter().map(|(_, icon, label)| (Some(*icon), *label)).collect();
+    let names: Vec<String> = options.iter().map(|(name, _, _)| name.to_string()).collect();
+    Box::new(ui::segmented(key, &labels, selected, width, t, move |index| {
+        if let Some(name) = names.get(index) {
+            Power::set_profile(name);
+        }
+    }))
 }

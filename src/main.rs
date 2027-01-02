@@ -124,7 +124,7 @@ fn main() {
 fn toggle(arguments: &[String]) -> String {
     let Some(panel) = arguments.first().and_then(|name| Panel::parse(name)) else {
         return String::from(
-            "usage: toggle <media|calendar|bluetooth|sound|network|battery|notifications|power|launcher|clipboard|emoji>",
+            "usage: toggle <media|calendar|bluetooth|sound|network|battery|powermenu|notifications|power|launcher|clipboard|emoji>",
         );
     };
     Ui::toggle_focused(panel)

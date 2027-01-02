@@ -14,6 +14,7 @@ mod launcher;
 mod media;
 mod network;
 pub mod power;
+mod power_menu;
 mod sound;
 
 use std::cell::RefCell;
@@ -59,6 +60,14 @@ pub fn changed(before: Option<&Open>, after: Option<&Open>) {
 
     if is(&Panel::Power) && !was(&Panel::Power) {
         power::reset();
+    }
+    // also when it moves to another monitor, which must not keep a first click
+    if is(&Panel::PowerMenu) || was(&Panel::PowerMenu) {
+        power_menu::reset();
+    }
+    if let Some(open) = after.filter(|open| open.panel == Panel::PowerMenu) {
+        // the button is the bar's last island, so a keybind can open the card under it too
+        set_anchor(&open.monitor, Anchor::Right(crate::bar::BarMetrics::current().start()));
     }
     if is(&Panel::Launcher) != was(&Panel::Launcher) {
         launcher::reset();
@@ -236,7 +245,7 @@ pub fn view(monitor: &Monitor) -> LayerWindow {
 }
 
 /// A card hanging from the bar (calendar, media, sound, network, bluetooth, battery,
-/// tray menus, notification center) in a window only as big as the card: animating
+/// power, tray menus, notification center) in a window only as big as the card: animating
 /// it redraws far fewer pixels than a full-screen window would. Cards slide down from
 /// under the bar; the notification center slides in from the right edge.
 pub fn card_view(monitor: &Monitor) -> LayerWindow {
@@ -323,6 +332,7 @@ fn card_for(panel: &Panel, t: &Colors, sidebar_height: f32) -> Option<Rectangle>
         Panel::Sound => sound::card(t),
         Panel::Network => network::card(t),
         Panel::Battery => battery::card(t),
+        Panel::PowerMenu => power_menu::card(t),
         Panel::TrayMenu(_) => crate::tray::menu::card(t),
         Panel::Notifications => crate::notifications::center(t, sidebar_height),
         _ => return None,

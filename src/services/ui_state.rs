@@ -17,6 +17,8 @@ pub enum Panel {
     Sound,
     Network,
     Battery,
+    /// Performance mode, reboot and shut down. `Power` is the full-screen session dialog.
+    PowerMenu,
     /// A tray item's menu, by the item's bus address.
     TrayMenu(String),
     Notifications,
@@ -42,6 +44,7 @@ impl Panel {
             "sound" | "audio" => Panel::Sound,
             "network" => Panel::Network,
             "battery" => Panel::Battery,
+            "powermenu" | "power-menu" => Panel::PowerMenu,
             "notifications" => Panel::Notifications,
             "power" => Panel::Power,
             "launcher" => Panel::Launcher,

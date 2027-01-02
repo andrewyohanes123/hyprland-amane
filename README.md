@@ -2,9 +2,9 @@
 
 A Material You desktop shell for Hyprland, built on [amane](https://github.com/MystiaFin/amane), styled after illogical-impulse.
 
-- **Bar** (every monitor): workspaces, the app on that monitor, what's playing, date and time, tray, CPU temperature, Bluetooth, sound, network, battery, notifications and power. Over a fullscreen app, push the pointer to the top edge and the bar slides down; it hides again shortly after the pointer leaves.
+- **Bar** (every monitor): workspaces, the app on that monitor, what's playing, date and time, tray, CPU temperature, Bluetooth, sound, network, battery, notifications, your profile (which opens the session dialog) and power. Over a fullscreen app, push the pointer to the top edge and the bar slides down; it hides again shortly after the pointer leaves.
 - **Now playing** everywhere (bar, card, lock screen, desktop tile) shows Spotify when it's open, otherwise whichever MPRIS player is active.
-- **Cards** under the bar: media player, calendar, Bluetooth (with a pairing agent), sound devices and per-app volume, network adapters with IP details, battery and power mode, and tray menus.
+- **Cards** under the bar: media player, calendar, Bluetooth (with a pairing agent), sound devices and per-app volume, network adapters with IP details, battery and power mode, power (performance mode, reboot and shut down, which ask for a second click), and tray menus.
 - **Notification center**: quick toggles, volume and brightness sliders, a color-scheme switcher, and notifications grouped by app. It slides in from the right edge, and so do toasts, which show on the focused monitor.
 - **Launcher**: Spotlight-style search over desktop files. Right-click an app to pin it or run one of its actions, such as Firefox's private window.
 - **Clipboard history** (cliphist) and an **emoji picker** that types the emoji into the focused app.
@@ -39,7 +39,7 @@ amane is a pinned git dependency. Its CLI can't add other crates, so this projec
 | Call | Does |
 |---|---|
 | `launcher`, `clipboard`, `emoji`, `power`, `notifications` | toggle on the focused monitor |
-| `toggle <media\|calendar\|bluetooth\|sound\|network\|battery>` | toggle a bar card |
+| `toggle <media\|calendar\|bluetooth\|sound\|network\|battery\|powermenu>` | toggle a bar card |
 | `close` | close whatever is open |
 | `theme dark\|light\|toggle\|wallpaper` | color mode, or seed from the wallpaper |
 | `theme variant <tonal-spot\|vibrant\|expressive\|…>` | Material scheme variant |
